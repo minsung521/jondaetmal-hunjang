@@ -48,7 +48,7 @@ export const MODELS: Record<string, ModelEntry> = {
   },
 };
 
-export const DEFAULT_MODEL = 'hunjang';
+export const DEFAULT_MODEL = 'hunjang-real';
 
 export const DECODERS = {
   /** Basis Universal transcoder (KTX2 textures). Files are served from public/. */

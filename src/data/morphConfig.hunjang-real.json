@@ -1,0 +1,8 @@
+{
+  "targets": {
+    "browOuterUpLeft": { "strength": 1.8, "radius": 1 },
+    "noseSneer": { "strength": 2.2, "radius": 1 },
+    "mouthSmile": { "strength": 2, "radius": 1 },
+    "mouthFrown": { "strength": 1.8, "radius": 1 }
+  }
+}

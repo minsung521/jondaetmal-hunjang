@@ -57,7 +57,7 @@ export function addMorphFolder(
   for (const [name, t] of Object.entries(defs.targets)) {
     const f = folder.addFolder(name);
     f.close();
-    f.add(t, 'strength', 0, 2, 0.01).name('세기').onChange(() => rebuild(name));
+    f.add(t, 'strength', 0, 3, 0.01).name('세기').onChange(() => rebuild(name));
     f.add(t, 'radius', 0.3, 2, 0.01).name('반경').onChange(() => rebuild(name));
     f.add({ go: () => solo(name) }, 'go').name('이것만 1로 보기');
   }

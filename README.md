@@ -10,8 +10,8 @@
 
 | 주소 | 파일 | 설명 |
 | --- | --- | --- |
-| `?model=hunjang` | `public/models/hunjang.glb` | 귀여운 버전(기본) |
-| `?model=hunjang-real` | `public/models/hunjang-real.glb` | 실사 버전(비교용) |
+| `?model=hunjang-real` | `public/models/hunjang-real.glb` | 실사 버전(기본, `?model` 없이 열면 이것) |
+| `?model=hunjang` | `public/models/hunjang.glb` | 귀여운 버전 |
 | `?model=facecap` | `public/models/facecap.glb` | 개발용 얼굴(three.js 예제, ARKit 모프 52개) |
 
 | 주소 옵션 | 내용 |
