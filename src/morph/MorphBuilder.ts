@@ -244,19 +244,11 @@ export class MorphBuilder {
   ): void {
     const P = this.landmarks.points;
     const ed = this.landmarks.eyeDist;
-    const L = new THREE.Vector3(...P.jawPivot_L);
-    const R = new THREE.Vector3(...P.jawPivot_R);
-    const pivot = L.clone().add(R).multiplyScalar(0.5).add(new THREE.Vector3(...jaw.pivotOffset).multiplyScalar(ed));
-    const axis = L.clone().sub(R).normalize(); // +X-ish: positive angle swings the chin down
+    const { pivot, axis, normal: planeN } = this.jawNeckPlane(jaw);
     const angle = jaw.angle * jaw.strength * DEG;
     const rot = new THREE.Quaternion().setFromAxisAngle(axis, angle);
     const chin = new THREE.Vector3(...P.chin);
     const chinMove = chin.clone().sub(pivot).applyQuaternion(rot).add(pivot).sub(chin);
-    // Plane through the pivot axis and a point below the chin; the neck lies below it.
-    const neckPoint = chin.clone().add(new THREE.Vector3(0, -jaw.chinMargin * ed, 0));
-    const planeN = new THREE.Vector3().crossVectors(axis, neckPoint.sub(pivot)).normalize();
-    const lowerLip = new THREE.Vector3(...P.lowerLip);
-    if (planeN.dot(lowerLip.clone().sub(pivot)) < 0) planeN.negate();
     const band = this.lipBand();
     const bandScaled: LipBand = { ...band, outerUp: band.outerUp * jaw.radius, outerDown: band.outerDown * jaw.radius };
     const neck = jaw.neckFalloff * jaw.radius * ed;
@@ -286,6 +278,34 @@ export class MorphBuilder {
       out[i * 3 + 1] = q.y * w;
       out[i * 3 + 2] = q.z * w;
     }
+  }
+
+  /**
+   * The jaw pivot (jawPivot midpoint + offset), its axis (R → L, so a positive angle swings the
+   * chin down) and the jaw–neck plane through that axis and a point `chinMargin` below the chin.
+   * The plane normal points to the face side; the neck lies on the negative side.
+   */
+  jawNeckPlane(jaw: JawDef = this.defs.jaw): { pivot: THREE.Vector3; axis: THREE.Vector3; normal: THREE.Vector3 } {
+    const P = this.landmarks.points;
+    const ed = this.landmarks.eyeDist;
+    const L = new THREE.Vector3(...P.jawPivot_L);
+    const R = new THREE.Vector3(...P.jawPivot_R);
+    const pivot = L.clone().add(R).multiplyScalar(0.5).add(new THREE.Vector3(...jaw.pivotOffset).multiplyScalar(ed));
+    const axis = L.clone().sub(R).normalize();
+    const neckPoint = new THREE.Vector3(...P.chin).add(new THREE.Vector3(0, -jaw.chinMargin * ed, 0));
+    const normal = new THREE.Vector3().crossVectors(axis, neckPoint.sub(pivot)).normalize();
+    if (normal.dot(new THREE.Vector3(...P.lowerLip).sub(pivot)) < 0) normal.negate();
+    return { pivot, axis, normal };
+  }
+
+  /** Per-mesh root-space positions and masks (for the head rig's skin weights). */
+  maskData(): { mesh: THREE.Mesh; root: Float32Array; beard: Uint8Array; fixed: Float32Array }[] {
+    return this.data.map((d) => ({ mesh: d.mesh, root: d.root, beard: d.beard, fixed: d.fixed }));
+  }
+
+  /** Points the builder at a replacement mesh that shares the geometry (e.g. a SkinnedMesh). */
+  replaceMesh(oldMesh: THREE.Mesh, newMesh: THREE.Mesh): void {
+    for (const d of this.data) if (d.mesh === oldMesh) d.mesh = newMesh;
   }
 
   /** (Re)computes one target's morph positions and normals on every mesh. */

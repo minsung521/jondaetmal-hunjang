@@ -37,6 +37,9 @@
 | `src/face/lipLine.ts` | 입술 선(입꼬리→입술 중간→입꼬리)과 위/아래 입술 가르기, 여러 곳이 공유 |
 | `src/face/eyelids.ts`, `src/face/skinColor.ts` | 눈꺼풀 셸(위·아래, 눈마다), 눈 주변 텍스처에서 피부색 샘플 |
 | `src/morph/MorphBuilder.ts`, `src/morph/meshTools.ts` | 단계 D 모프 생성: 핸들 합산, 턱 회전, 도포 고정·수염 판정, 모프 법선 |
+| `src/head/HeadRig.ts` | 머리 뼈 + 스키닝(도포 고정, 수염은 머리 따라감), 고개 자세 스프링 |
+| `src/expression/ExpressionDirector.ts` | 단계 E: 판정 신호 → 모프·고개·시선, 대기 모션(숨쉬기·깜빡임) |
+| `src/debugSignals.ts` | `?debug` 신호 슬라이더, 빠른 시험, 느리게 보기, 모델 표정 세기 |
 | `src/debugMorphs.ts` | 타깃별 세기·반경, jawOpen 설정, 점검값, morphConfig JSON |
 | `src/debugFaceParts.ts`, `src/jsonBox.ts` | 얼굴 부품 디버그 폴더, JSON 텍스트 상자 + 복사 |
 | `src/modelData.ts` | `src/data/<종류>.<모델키>.json` 읽기, 기본값과 합치기 |
@@ -64,7 +67,11 @@
   수염은 턱 근처에선 회전, 아래로 갈수록 턱끝의 이동을 그대로 따라간다. 입 속 주머니도 같은 jawOpen 모프를 가진다.
 - 눈: 눈알이 피부보다 앞에 있어 eyeBlink·eyeSquint·eyeWide는 눈꺼풀 셸이 맡고, 같은 이름의 피부 모프(볼·눈썹)는 보조.
   셸은 엔진 채널 값(`engine.getValue`)을 매 프레임 읽는다. 셸 각도는 '보이는 눈알 원의 반각'에 대한 비율이라 두 모델에 같은 값이 맞는다.
-- 단계 E 대기 모션의 깜빡임은 eyeSquint가 아니라 eyeBlink로 한다.
+- 단계 E: 규칙은 `config.ts`의 `SIGNAL_RULES`. 같은 모프는 합산 → 0~1 자르기 → 모델별 `expression.intensity` 배율
+  (eyeBlink 제외) → 모델별 `expression.caps` 상한 순서. 실사는 배율 0.75, jawOpen≤0.3, eyeWide≤0.6 등으로 눌러 둠.
+  반말(경악 0.4초→노기)·압존법(헛기침→도리질)은 신호가 0.5를 넘을 때 시작하는 시퀀스.
+  대기 깜빡임은 eyeBlink(빠른 채널 스프링 ω 45). Jev를 붙일 때는 `director.setSignals({...})`, `director.typing`만 넣으면 된다.
+  브라우저 콘솔에서 `hunjang.director`로 바로 시험할 수 있다.
 - 이음새 정점(같은 위치, 다른 UV)은 위치로 계산하므로 같은 이동을 받는다. `?debug` → 모프 생성 → 점검에서 차이(0)를 볼 수 있다.
 
 ## 개발

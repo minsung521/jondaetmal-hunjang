@@ -180,10 +180,22 @@ export class FaceParts {
 
   /** Points the eyes at a screen position (normalized device coords) seen through `camera`. */
   lookAtScreen(ndcX: number, ndcY: number, camera: THREE.Camera, range: number): void {
+    const g = this.pointerGaze(ndcX, ndcY, camera, range);
+    this.lookAt(g.x, g.y);
+  }
+
+  /** Gaze (−1..1) that would look at a screen position, without applying it. */
+  pointerGaze(ndcX: number, ndcY: number, camera: THREE.Camera, range: number): { x: number; y: number } {
     const mid = new THREE.Vector3();
     for (const eye of this.eyes) mid.add(eye.pivot.getWorldPosition(new THREE.Vector3()));
     mid.multiplyScalar(0.5).project(camera);
-    this.lookAt((ndcX - mid.x) / range, (ndcY - mid.y) / range);
+    const c = (v: number) => THREE.MathUtils.clamp(v, -1, 1);
+    return { x: c((ndcX - mid.x) / range), y: c((ndcY - mid.y) / range) };
+  }
+
+  /** Head pivot in model-root space (jaw-pivot midpoint + HEAD.pivotOffset). */
+  get pivot(): THREE.Vector3 {
+    return this.pivotPoint.clone();
   }
 
   update(dt: number, lids: LidInputs = { blink: 0, squint: 0, wide: 0 }): void {

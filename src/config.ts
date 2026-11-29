@@ -11,6 +11,19 @@ export interface ModelEntry {
   baseWeights: Record<string, number>;
   /** Per-model overrides of FACE_PARTS (src/data/faceParts.<model>.json wins over these). */
   faceParts?: DeepPartial<FacePartsParams>;
+  /** Stage E: how strongly signal reactions show on this face (see EXPRESSION_DEFAULTS). */
+  expression?: Partial<ModelExpression>;
+}
+
+export interface ModelExpression {
+  /** Multiplies every mapped morph weight (after summing and clamping to 0..1). */
+  intensity: number;
+  /** Multiplies head rotation/translation from signals (not idle breathing). */
+  headIntensity: number;
+  /** Upper limit per morph after the multiplier, e.g. { jawOpen: 0.3 }. */
+  caps: Record<string, number>;
+  /** Morphs the intensity multiplier leaves alone (a blink must still close the eyes). */
+  exempt: string[];
 }
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -26,6 +39,8 @@ export const MODELS: Record<string, ModelEntry> = {
     // so use a larger ball that shows a ≈0.25 disc and bulges ≈0.13 out of the face.
     // The painted eye white reaches further sideways than the eyeball, so widen the lids.
     faceParts: { eyes: { radius: 0.3, depth: 0.17, irisAngle: 30, pupilAngle: 14 }, eyelids: { width: 1.2 } },
+    // Cartoon face: full-strength reactions, only the jaw kept from opening all the way.
+    expression: { intensity: 1, headIntensity: 1, caps: { jawOpen: 0.6 } },
   },
   'hunjang-real': {
     url: '/models/hunjang-real.glb',
@@ -37,6 +52,12 @@ export const MODELS: Record<string, ModelEntry> = {
     // protrude ≈0.05 (otherwise they look like ping-pong balls from the side).
     // Lips are sculpted slightly apart (0.12 eyeDist), so cut a slightly thicker band.
     faceParts: { eyes: { depth: 0.17, irisAngle: 24, pupilAngle: 10 }, lipGap: { thickness: 0.08 } },
+    // A realistic face turns uncanny when pushed: tone everything down and cap the big movers.
+    expression: {
+      intensity: 0.75,
+      headIntensity: 0.8,
+      caps: { jawOpen: 0.3, eyeWide: 0.6, browDown: 0.75, noseSneer: 0.55, mouthFrown: 0.7 },
+    },
   },
   // Development face from the three.js examples (ARKit blendshapes, _L/_R suffixes).
   facecap: {
@@ -464,3 +485,199 @@ export const CORE_EXPRESSIONS = [
   'mouthPress',
   'noseSneer',
 ];
+
+// ---------------------------------------------------------------------------------------------
+// Stage E: judgement signals → expression, head pose and gaze.
+// Head pose units: pitch/yaw/roll in degrees (pitch + = nod down, yaw + = turn toward the
+// character's left / viewer's right, roll + = tilt toward the character's left shoulder),
+// forward in eyeDist (+ = lean toward the viewer, − = pull back).
+// Gaze: x/y in −1..1 (x + = viewer's right, y + = up), same as FaceParts.lookAt.
+// ---------------------------------------------------------------------------------------------
+
+export const EXPRESSION_DEFAULTS: ModelExpression = { intensity: 1, headIntensity: 1, caps: {}, exempt: ['eyeBlink'] };
+
+export type SignalName =
+  | 'politeness'
+  | 'confidence'
+  | 'banmal'
+  | 'frivolous'
+  | 'flattery'
+  | 'wrongHonorific'
+  | 'apjonbeop';
+
+export interface HeadPose {
+  pitch?: number;
+  yaw?: number;
+  roll?: number;
+  forward?: number;
+}
+
+/** Repeating head motion added on top of the pose: nod (pitch) or shake (yaw). */
+export interface HeadMotion {
+  kind: 'nod' | 'shake';
+  /** Degrees. */
+  amplitude: number;
+  /** Cycles per second. */
+  frequency: number;
+  /** Fade-out rate (1/s) from the moment the motion starts; 0 = steady. */
+  decay?: number;
+}
+
+export interface Reaction {
+  morphs?: Record<string, number>;
+  head?: HeadPose;
+  gaze?: { x?: number; y?: number };
+  motion?: HeadMotion;
+}
+
+export interface ReactionPhase extends Reaction {
+  /** Seconds; the last phase may omit it and then holds while the signal stays on. */
+  duration?: number;
+}
+
+export interface SignalRule {
+  label: string;
+  signal: SignalName;
+  /** Activation = (value − from) / (to − from), clamped to 0..1 (from > to reads it reversed). */
+  from: number;
+  to: number;
+  /** Steady reaction, scaled by activation. */
+  reaction?: Reaction;
+  /** Timed reaction: starts when activation rises past `trigger`, resets below `release`. */
+  sequence?: { trigger: number; release: number; phases: ReactionPhase[] };
+}
+
+/** Neutral values (what the signal panel resets to). */
+export const SIGNAL_DEFAULTS: Record<SignalName, number> = {
+  politeness: 2,
+  confidence: 1,
+  banmal: 0,
+  frivolous: 0,
+  flattery: 0,
+  wrongHonorific: 0,
+  apjonbeop: 0,
+};
+
+export const SIGNAL_RANGES: Record<SignalName, [number, number]> = {
+  politeness: [0, 4],
+  confidence: [0, 1],
+  banmal: [0, 1],
+  frivolous: [0, 1],
+  flattery: [0, 1],
+  wrongHonorific: [0, 1],
+  apjonbeop: [0, 1],
+};
+
+const ANGER: Reaction = {
+  morphs: { browDown: 0.9, noseSneer: 0.5, mouthFrown: 0.7 },
+  head: { pitch: 8 },
+  // Head lowered, eyes rolled up at you (치켜뜸).
+  gaze: { y: 0.55 },
+};
+
+export const SIGNAL_RULES: SignalRule[] = [
+  {
+    label: '공손함 높음: 옅은 미소, 천천히 끄덕',
+    signal: 'politeness',
+    from: 2.5,
+    to: 4,
+    reaction: { morphs: { mouthSmile: 0.3 }, motion: { kind: 'nod', amplitude: 3.5, frequency: 0.45 } },
+  },
+  {
+    label: '공손함 낮음: 찌푸림, 고개 숙이고 치켜뜸',
+    signal: 'politeness',
+    from: 1.5,
+    to: 0,
+    reaction: ANGER,
+  },
+  {
+    label: '반말: 경악 0.4초 → 노기',
+    signal: 'banmal',
+    from: 0,
+    to: 1,
+    sequence: {
+      trigger: 0.5,
+      release: 0.2,
+      phases: [
+        {
+          duration: 0.4,
+          morphs: { eyeWide: 1, browInnerUp: 0.8, jawOpen: 0.4 },
+          head: { pitch: -8, forward: -0.12 },
+        },
+        { ...ANGER, morphs: { ...ANGER.morphs, eyeSquint: 0.2 }, head: { pitch: 6 } },
+      ],
+    },
+  },
+  {
+    label: '경박함: 한쪽 눈썹, 고개 살짝 기울임',
+    signal: 'frivolous',
+    from: 0,
+    to: 1,
+    reaction: { morphs: { browOuterUpLeft: 1 }, head: { roll: 6 } },
+  },
+  {
+    label: '아첨: 눈 가늘게, 고개 빼고 곁눈질',
+    signal: 'flattery',
+    from: 0,
+    to: 1,
+    reaction: { morphs: { eyeSquint: 0.6 }, head: { forward: -0.15, pitch: -3, yaw: -5 }, gaze: { x: 0.75 } },
+  },
+  {
+    label: '잘못된 높임: 의아한 눈썹, 고개 10° 기울임',
+    signal: 'wrongHonorific',
+    from: 0,
+    to: 1,
+    reaction: { morphs: { browInnerUp: 0.5 }, head: { roll: 10 } },
+  },
+  {
+    label: '압존법: 헛기침(눈 감기) → 고개 가로젓기',
+    signal: 'apjonbeop',
+    from: 0,
+    to: 1,
+    sequence: {
+      trigger: 0.5,
+      release: 0.2,
+      phases: [
+        { duration: 0.35, morphs: { eyeBlink: 1, mouthPress: 0.6, browDown: 0.2 }, head: { pitch: 6 } },
+        {
+          duration: 1.4,
+          morphs: { browDown: 0.3, mouthPress: 0.3 },
+          motion: { kind: 'shake', amplitude: 10, frequency: 2.2, decay: 1.2 },
+        },
+        { morphs: { browDown: 0.3, mouthPress: 0.2 } },
+      ],
+    },
+  },
+  {
+    label: '확신 낮음: 눈 가늘게, 고개 앞으로',
+    signal: 'confidence',
+    from: 0.5,
+    to: 0,
+    reaction: { morphs: { eyeSquint: 0.4 }, head: { forward: 0.12, pitch: 2 } },
+  },
+];
+
+/** While the user is typing (before a judgement arrives): eyes drop to the message. */
+export const TYPING: Reaction = { gaze: { y: -0.6 } };
+
+export const IDLE = {
+  breathing: { period: 4.2, pitch: 0.6, forward: 0.008 },
+  blink: {
+    minInterval: 2.5,
+    maxInterval: 6,
+    /** Seconds the lids stay shut. */
+    closed: 0.08,
+    /** Chance that a blink is followed by a second one. */
+    doubleChance: 0.15,
+    /** Spring ω for eyeBlink so a blink is quick (the default ω would make it sleepy). */
+    omega: 45,
+  },
+};
+
+export const HEAD_RIG = {
+  /** Head weight fades to 0 over this distance (eyeDist) below the jaw–neck plane. */
+  neckBlend: 1.2,
+  springOmega: 9,
+  dampingRatio: 0.8,
+  limits: { pitch: 15, yaw: 15, roll: 12, forward: 0.25 },
+};

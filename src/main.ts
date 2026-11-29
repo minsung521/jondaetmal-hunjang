@@ -11,7 +11,9 @@ import {
   LANDMARKS_VIEW,
   MODELS,
   MORPHS,
+  EXPRESSION_DEFAULTS,
   type FacePartsParams,
+  type ModelExpression,
   type MorphDefs,
 } from './config';
 import { createStage } from './stage';
@@ -26,6 +28,9 @@ import { deepMerge, modelData } from './modelData';
 import { addFacePartsFolder, type GazeControl } from './debugFaceParts';
 import { MorphBuilder } from './morph/MorphBuilder';
 import { addMorphFolder } from './debugMorphs';
+import { HeadRig } from './head/HeadRig';
+import { ExpressionDirector } from './expression/ExpressionDirector';
+import { addSignalFolder } from './debugSignals';
 
 const params = new URLSearchParams(location.search);
 const modelKey = params.get('model') && MODELS[params.get('model')!] ? params.get('model')! : DEFAULT_MODEL;
@@ -59,6 +64,8 @@ hud.innerHTML = `모델: ${modelLinks}<br>불러오는 중…`;
 let engine: ExpressionEngine | null = null;
 let panel: DebugPanel | null = null;
 let parts: FaceParts | null = null;
+let rig: HeadRig | null = null;
+let director: ExpressionDirector | null = null;
 
 // Gaze: follow the pointer unless the debug panel switches to manual sliders.
 const gaze: GazeControl = { followPointer: GAZE.followPointer, x: 0, y: 0 };
@@ -89,6 +96,24 @@ loadModel(model.url, stage.renderer)
       parts = new FaceParts(loaded.root, loaded.meshes, saved, partParams, {
         jawMorph: (pos) => builder.jawForPositions(pos),
       });
+
+      // Stage E: head bone + skinning on the head mesh (robe stays put), face parts follow it.
+      const mask = builder.maskData()[0];
+      if (mask) {
+        const plane = builder.jawNeckPlane();
+        rig = new HeadRig(loaded.root, parts.pivot, saved.eyeDist, {
+          mesh: mask.mesh,
+          rootPositions: mask.root,
+          beard: mask.beard,
+          fixed: mask.fixed,
+          planePoint: plane.pivot,
+          planeNormal: plane.normal,
+        });
+        rig.followers.push(parts.head);
+        const i = loaded.meshes.indexOf(mask.mesh);
+        if (i >= 0) loaded.meshes[i] = rig.mesh;
+        builder.replaceMesh(mask.mesh, rig.mesh);
+      }
     }
 
     const morphMeshes = loaded.meshes.filter((m) => m.morphTargetInfluences?.length);
@@ -104,6 +129,16 @@ loadModel(model.url, stage.renderer)
     // The eyelid shells read these even if a model has no skin morph of that name.
     for (const name of ['eyeBlink', 'eyeSquint', 'eyeWide']) engine.ensureChannel(name);
     engine.setBaseWeights(model.baseWeights);
+
+    // Stage E: judgement signals → expression. (Spread, not deepMerge: caps are open-ended.)
+    const expression: ModelExpression = {
+      ...EXPRESSION_DEFAULTS,
+      ...model.expression,
+      caps: { ...EXPRESSION_DEFAULTS.caps, ...model.expression?.caps },
+    };
+    director = new ExpressionDirector(engine, expression, rig);
+    // For trying things from the browser console until Jev is connected.
+    (window as unknown as { hunjang: unknown }).hunjang = { director, engine, rig };
 
     // Landmark markers live under the model root, so stored coordinates apply directly.
     let markers: LandmarkMarkers | null = null;
@@ -124,6 +159,7 @@ loadModel(model.url, stage.renderer)
       panel = createDebugPanel(engine, { markers: landmarkMode ? null : markers, landmarks: saved });
       if (morphs && parts) addMorphFolder(panel.gui, morphs, parts, engine, modelKey);
       if (parts) addFacePartsFolder(panel.gui, parts, modelKey, gaze);
+      addSignalFolder(panel.gui, director);
     }
 
     hud.innerHTML =
@@ -141,12 +177,20 @@ const timer = new THREE.Timer();
 stage.renderer.setAnimationLoop((time) => {
   timer.update(time);
   const dt = timer.getDelta();
+  director?.update(dt);
   engine?.update(dt);
+  rig?.update(dt);
   if (parts && engine) {
+    // Pointer (or manual debug) gaze, overridden by signals/typing in proportion to their weight.
+    let g = { x: gaze.x, y: gaze.y };
     if (gaze.followPointer) {
-      if (pointer.inside) parts.lookAtScreen(pointer.x, pointer.y, stage.camera, GAZE.pointerRange);
-      else parts.lookAt(0, 0);
+      g = pointer.inside ? parts.pointerGaze(pointer.x, pointer.y, stage.camera, GAZE.pointerRange) : { x: 0, y: 0 };
     }
+    if (director) {
+      const w = director.gaze.weight;
+      g = { x: g.x * (1 - w) + director.gaze.x, y: g.y * (1 - w) + director.gaze.y };
+    }
+    parts.lookAt(g.x, g.y);
     const e = engine!;
     parts.update(dt, { blink: e.getValue('eyeBlink'), squint: e.getValue('eyeSquint'), wide: e.getValue('eyeWide') });
   }
