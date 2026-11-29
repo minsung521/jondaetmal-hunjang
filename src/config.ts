@@ -577,11 +577,11 @@ const ANGER: Reaction = {
 
 export const SIGNAL_RULES: SignalRule[] = [
   {
-    label: '공손함 높음: 옅은 미소, 천천히 끄덕',
+    label: '공손함 높음: 눈까지 웃는 미소, 천천히 끄덕',
     signal: 'politeness',
     from: 2.5,
     to: 4,
-    reaction: { morphs: { mouthSmile: 0.3 }, motion: { kind: 'nod', amplitude: 3.5, frequency: 0.45 } },
+    reaction: { morphs: { mouthSmile: 0.7, eyeSquint: 0.25 }, motion: { kind: 'nod', amplitude: 3.5, frequency: 0.45 } },
   },
   {
     label: '공손함 낮음: 찌푸림, 고개 숙이고 치켜뜸',
@@ -653,7 +653,7 @@ export const SIGNAL_RULES: SignalRule[] = [
     signal: 'confidence',
     from: 0.5,
     to: 0,
-    reaction: { morphs: { eyeSquint: 0.4 }, head: { forward: 0.12, pitch: 2 } },
+    reaction: { morphs: { eyeSquint: 0.6 }, head: { forward: 0.12, pitch: 2 } },
   },
 ];
 
