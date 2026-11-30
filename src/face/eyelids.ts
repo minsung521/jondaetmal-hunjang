@@ -24,9 +24,6 @@ import {
 
 const SPAN = 160 * (Math.PI / 180); // angular size of each shell (covers the eye in every pose)
 const DEG = Math.PI / 180;
-/** The upper lid sits this much (× eyeball radius) outside the lower one, so a shut eye's
- *  overlapping lids don't z-fight. */
-const UPPER_LIFT = 0.012;
 
 export interface LidInputs {
   blink: number;
@@ -230,7 +227,7 @@ export class Eyelids {
     const margin = p.tuckMargin * DEG;
     const ramp = p.tuckRamp * DEG;
     const tucked = this.eyeRadius * p.tuck;
-    const full = this.shellRadius + (lid.base === this.upperBase ? this.eyeRadius * UPPER_LIFT : 0);
+    const full = this.shellRadius + (lid.base === this.upperBase ? this.eyeRadius * p.upperLift : 0);
     for (let i = 0; i < phi.length; i++) {
       const a = phi[i] + angle;
       const outside = Math.max(lid.lo[i] - a, a - lid.hi[i]);

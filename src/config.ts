@@ -226,6 +226,9 @@ export interface FacePartsParams {
     /** On a blink the upper lid comes down past the lower lid's edge by this much; squint and
      *  smile alone stop this much short of closing. */
     overlap: number;
+    /** The upper lid sits this much (× eyeball radius) outside the lower one, so the overlap of a
+     *  shut eye doesn't z-fight. */
+    upperLift: number;
     /** Lids follow vertical gaze by this fraction of the eyeball's pitch. */
     followGaze: number;
     /** Dark lash line along each edge (angular width in degrees). */
@@ -302,6 +305,7 @@ export const FACE_PARTS: FacePartsParams = {
     smileUpperDrop: 0.15,
     blinkLowerRise: 0.7,
     overlap: 0.12,
+    upperLift: 0.012,
     followGaze: 0.35,
     lashColor: '#3a2418',
     lashWidth: 6,
