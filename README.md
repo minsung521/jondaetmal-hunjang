@@ -72,6 +72,12 @@
   반말(경악 0.4초→노기)·압존법(헛기침→도리질)은 신호가 0.5를 넘을 때 시작하는 시퀀스.
   대기 깜빡임은 eyeBlink(빠른 채널 스프링 ω 45). Jev를 붙일 때는 `director.setSignals({...})`, `director.typing`만 넣으면 된다.
   브라우저 콘솔에서 `hunjang.director`로 바로 시험할 수 있다.
+- 눈꺼풀 셸은 '지금 덮어야 하는 띠'(날 → 보이는 눈알 끝)만 원래 반지름이고, 그 밖과 눈 너비 밖은
+  눈알보다 작게 말려 들어간다(`eyelids.tuck*`, `lateralFit`). 속눈썹 색은 `lashFit` 안에서만.
+  귀여운 버전은 칠해진 눈을 셸이 덮어야 해서 `tuckMargin 30`, 옆 말아넣기 끔. 콘솔 `hunjang.shellCheck()`로
+  피부 밖 셸 꼭짓점 수를 셀 수 있다.
+- 흐뭇함(공손함 높음): mouthSmile + mouthClose(입술 틈 봉합) + cheekSquint + eyeSmile(반달눈, 눈꺼풀 전용 채널)
+  + browRelax, 고개 4° 기울임, 신호가 올라올 때 두 번 끄덕이고 멈춤. 미소 채널은 `CHANNEL_SPRINGS`로 0.5초쯤 차오름.
 - 이음새 정점(같은 위치, 다른 UV)은 위치로 계산하므로 같은 이동을 받는다. `?debug` → 모프 생성 → 점검에서 차이(0)를 볼 수 있다.
 
 ## 개발

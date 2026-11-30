@@ -51,6 +51,8 @@ export function addFacePartsFolder(gui: GUI, parts: FaceParts, modelKey: string,
   lids.add(p.eyelids, 'lowerRest', -1.6, 0, 0.01).name('아래꺼풀 기본').onChange(motionChanged);
   lids.add(p.eyelids, 'lowerSquint', -1.2, 0.5, 0.01).name('아래꺼풀 eyeSquint').onChange(motionChanged);
   lids.add(p.eyelids, 'blinkLowerRise', 0, 0.8, 0.01).name('blink 때 아래꺼풀 올림').onChange(motionChanged);
+  lids.add(p.eyelids, 'lowerSmile', -1, 0.6, 0.01).name('웃는 눈: 아래꺼풀').onChange(motionChanged);
+  lids.add(p.eyelids, 'smileUpperDrop', 0, 0.6, 0.01).name('웃는 눈: 위꺼풀 내림').onChange(motionChanged);
   lids.add(p.eyelids, 'overlap', 0, 0.3, 0.01).name('감을 때 겹침').onChange(motionChanged);
   lids.add(p.eyelids, 'followGaze', 0, 1, 0.01).name('시선 따라가기').onChange(motionChanged);
   lids.addColor(p.eyelids, 'lashColor').name('속눈썹 선 색').onChange(lidsChanged);

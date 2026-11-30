@@ -9,6 +9,7 @@
 // Head pose goals are summed, limited and scaled by the model's headIntensity; motions
 // (nod/shake/breathing) are added on top. Idle breathing and blinking always run.
 import {
+  CHANNEL_SPRINGS,
   ENGINE,
   HEAD_RIG,
   IDLE,
@@ -67,6 +68,7 @@ export class ExpressionDirector {
   ) {
     // A blink has to be quick; give that channel its own fast spring.
     engine.setTarget('eyeBlink', 0, { omega: IDLE.blink.omega });
+    for (const [name, spring] of Object.entries(CHANNEL_SPRINGS)) engine.setTarget(name, 0, spring);
     for (const r of rules) {
       for (const reaction of [r.reaction, ...(r.sequence?.phases ?? [])]) {
         for (const name of Object.keys(reaction?.morphs ?? {})) this.controlled.add(name);

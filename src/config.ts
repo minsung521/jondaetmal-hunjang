@@ -37,8 +37,10 @@ export const MODELS: Record<string, ModelEntry> = {
     baseWeights: {},
     // Big painted cartoon eyes (half-width ≈ 0.26 eyeDist): a 0.22 ball can't cover them,
     // so use a larger ball that shows a ≈0.25 disc and bulges ≈0.13 out of the face.
-    // The painted eye white reaches further sideways than the eyeball, so widen the lids.
-    faceParts: { eyes: { radius: 0.3, depth: 0.17, irisAngle: 30, pupilAngle: 14 }, eyelids: { width: 1.2 } },
+    // The painted eye white reaches further sideways than the eyeball, so widen the lids. The
+    // widened lids must keep covering it at the corners, so no sideways tuck (lateralFit 9);
+    // the lash colour still stops at the painted eye's width.
+    faceParts: { eyes: { radius: 0.3, depth: 0.17, irisAngle: 30, pupilAngle: 14 }, eyelids: { width: 1.2, lateralFit: 9, lashFit: 0.85, tuckMargin: 30 } },
     // Cartoon face: full-strength reactions, only the jaw kept from opening all the way.
     expression: { intensity: 1, headIntensity: 1, caps: { jawOpen: 0.6 } },
   },
@@ -216,6 +218,9 @@ export interface FacePartsParams {
     /** Lower lid edge at rest (hidden under the skin) and at full eyeSquint. */
     lowerRest: number;
     lowerSquint: number;
+    /** Smiling eyes (eyeSmile): lower lid edge rises to here, upper lid drops by this much. */
+    lowerSmile: number;
+    smileUpperDrop: number;
     /** On eyeBlink the upper lid comes down to the lower lid; the lower lid also rises this much. */
     blinkLowerRise: number;
     /** How far the closed upper lid overlaps the lower one. */
@@ -228,6 +233,19 @@ export interface FacePartsParams {
     /** Multiplier on the skin colour sampled from the texture around the eye. */
     brightness: number;
     roughness: number;
+    /**
+     * Tuck-in: only the band the lid must cover (edge → far side of the visible eyeball) keeps
+     * the full shell radius. Beyond it (by tuckMargin, over tuckRamp degrees) and beyond the eye
+     * width (lateralFit × visible half-width, over lateralRamp) the radius shrinks to
+     * tuck × eyeball radius, so the rest of the shell sinks under the skin.
+     */
+    tuck: number;
+    tuckMargin: number;
+    tuckRamp: number;
+    lateralFit: number;
+    lateralRamp: number;
+    /** Lash colour only within this × the visible half-width (it fades out toward the corners). */
+    lashFit: number;
   };
 }
 
@@ -278,6 +296,8 @@ export const FACE_PARTS: FacePartsParams = {
     squintUpperDrop: 0.15,
     lowerRest: -1.15,
     lowerSquint: -0.35,
+    lowerSmile: 0.05,
+    smileUpperDrop: 0.15,
     blinkLowerRise: 0.7,
     overlap: 0.12,
     followGaze: 0.35,
@@ -285,6 +305,12 @@ export const FACE_PARTS: FacePartsParams = {
     lashWidth: 6,
     brightness: 1,
     roughness: 0.6,
+    tuck: 0.8,
+    tuckMargin: 3,
+    tuckRamp: 15,
+    lateralFit: 1,
+    lateralRamp: 0.12,
+    lashFit: 1,
   },
 };
 
@@ -436,6 +462,31 @@ export const MORPHS: MorphDefs = {
         { at: 'cheek_L', mirror: true, radius: 0.45, move: [0.01, 0.05, 0.03] },
       ],
     },
+    // Stage E "pleased" helpers.
+    cheekSquint: {
+      // Cheeks pushed up and forward by a real smile.
+      strength: 1,
+      radius: 1,
+      handles: [{ at: 'cheek_L', mirror: true, radius: 0.5, shape: [1.2, 1, 1], move: [0, 0.07, 0.04] }],
+    },
+    mouthClose: {
+      // Seals the lip gap: upper lip down, lower lip up (enough to close it even at 0.75).
+      strength: 1,
+      radius: 1,
+      handles: [
+        { at: 'upperLip', lip: 'upper', radius: 0.4, shape: [2.6, 0.8, 1], move: [0, -0.06, 0.005] },
+        { at: 'lowerLip', lip: 'lower', radius: 0.4, shape: [2.6, 0.8, 1], move: [0, 0.065, 0.005] },
+      ],
+    },
+    browRelax: {
+      // Eases the frown between the brows: inner brows a little apart and up (not worried).
+      strength: 1,
+      radius: 1,
+      handles: [
+        { at: 'browInner_L', mirror: true, radius: 0.3, shape: [1.2, 0.8, 1], move: [0.035, 0.02, 0] },
+        { at: ['browInner_L', 'browInner_R'], offset: [0, 0.03, 0], radius: 0.25, move: [0, 0.01, 0.008] },
+      ],
+    },
     mouthPress: {
       strength: 1,
       radius: 1,
@@ -484,6 +535,10 @@ export const CORE_EXPRESSIONS = [
   'mouthSmile',
   'mouthPress',
   'noseSneer',
+  'cheekSquint',
+  'mouthClose',
+  'browRelax',
+  'eyeSmile',
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -577,11 +632,20 @@ const ANGER: Reaction = {
 
 export const SIGNAL_RULES: SignalRule[] = [
   {
-    label: '공손함 높음: 눈까지 웃는 미소, 천천히 끄덕',
+    label: '공손함 높음: 흐뭇 (다문 입 미소, 반달눈, 볼 올림, 미간 풀림, 기울임)',
     signal: 'politeness',
     from: 2.5,
     to: 4,
-    reaction: { morphs: { mouthSmile: 0.7, eyeSquint: 0.25 }, motion: { kind: 'nod', amplitude: 3.5, frequency: 0.45 } },
+    reaction: {
+      morphs: { mouthSmile: 0.7, mouthClose: 1, cheekSquint: 0.6, eyeSmile: 0.7, browRelax: 0.7 },
+      head: { roll: 4 },
+    },
+    // Two slow nods when it comes on, then still.
+    sequence: {
+      trigger: 0.5,
+      release: 0.3,
+      phases: [{ duration: 3, motion: { kind: 'nod', amplitude: 4, frequency: 0.67 } }, {}],
+    },
   },
   {
     label: '공손함 낮음: 찌푸림, 고개 숙이고 치켜뜸',
@@ -656,6 +720,18 @@ export const SIGNAL_RULES: SignalRule[] = [
     reaction: { morphs: { eyeSquint: 0.6 }, head: { forward: 0.12, pitch: 2 } },
   },
 ];
+
+/**
+ * Per-channel springs set once by the director. The pleased smile fills in over ≈0.5 s
+ * (critically damped settles in ≈4.7/ω); the lip seal is a little quicker so the gap never flashes.
+ */
+export const CHANNEL_SPRINGS: Record<string, { omega?: number; dampingRatio?: number }> = {
+  mouthSmile: { omega: 9.5 },
+  cheekSquint: { omega: 9.5 },
+  eyeSmile: { omega: 9.5 },
+  browRelax: { omega: 9.5 },
+  mouthClose: { omega: 12 },
+};
 
 /** While the user is typing (before a judgement arrives): eyes drop to the message. */
 export const TYPING: Reaction = { gaze: { y: -0.6 } };

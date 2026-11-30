@@ -31,6 +31,7 @@ import { addMorphFolder } from './debugMorphs';
 import { HeadRig } from './head/HeadRig';
 import { ExpressionDirector } from './expression/ExpressionDirector';
 import { addSignalFolder } from './debugSignals';
+import { shellSkinCheck } from './face/shellCheck';
 
 const params = new URLSearchParams(location.search);
 const modelKey = params.get('model') && MODELS[params.get('model')!] ? params.get('model')! : DEFAULT_MODEL;
@@ -127,7 +128,7 @@ loadModel(model.url, stage.renderer)
       aliases: ENGINE.aliases,
     });
     // The eyelid shells read these even if a model has no skin morph of that name.
-    for (const name of ['eyeBlink', 'eyeSquint', 'eyeWide']) engine.ensureChannel(name);
+    for (const name of ['eyeBlink', 'eyeSquint', 'eyeWide', 'eyeSmile']) engine.ensureChannel(name);
     engine.setBaseWeights(model.baseWeights);
 
     // Stage E: judgement signals → expression. (Spread, not deepMerge: caps are open-ended.)
@@ -138,7 +139,17 @@ loadModel(model.url, stage.renderer)
     };
     director = new ExpressionDirector(engine, expression, rig);
     // For trying things from the browser console until Jev is connected.
-    (window as unknown as { hunjang: unknown }).hunjang = { director, engine, rig };
+    const skinMesh = rig?.mesh ?? loaded.meshes[0];
+    const p = parts;
+    (window as unknown as { hunjang: unknown }).hunjang = {
+      director,
+      engine,
+      rig,
+      parts,
+      stage,
+      gaze,
+      shellCheck: () => (p && saved ? shellSkinCheck(p.eyelids, skinMesh, saved.eyeDist) : null),
+    };
 
     // Landmark markers live under the model root, so stored coordinates apply directly.
     let markers: LandmarkMarkers | null = null;
@@ -192,7 +203,12 @@ stage.renderer.setAnimationLoop((time) => {
     }
     parts.lookAt(g.x, g.y);
     const e = engine!;
-    parts.update(dt, { blink: e.getValue('eyeBlink'), squint: e.getValue('eyeSquint'), wide: e.getValue('eyeWide') });
+    parts.update(dt, {
+      blink: e.getValue('eyeBlink'),
+      squint: e.getValue('eyeSquint'),
+      wide: e.getValue('eyeWide'),
+      smile: e.getValue('eyeSmile'),
+    });
   }
   stage.render();
   panel?.tick();
