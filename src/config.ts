@@ -223,7 +223,8 @@ export interface FacePartsParams {
     smileUpperDrop: number;
     /** On eyeBlink the upper lid comes down to the lower lid; the lower lid also rises this much. */
     blinkLowerRise: number;
-    /** How far the closed upper lid overlaps the lower one. */
+    /** On a blink the upper lid comes down past the lower lid's edge by this much; squint and
+     *  smile alone stop this much short of closing. */
     overlap: number;
     /** Lids follow vertical gaze by this fraction of the eyeball's pitch. */
     followGaze: number;
@@ -234,9 +235,10 @@ export interface FacePartsParams {
     brightness: number;
     roughness: number;
     /**
-     * Tuck-in: only the band the lid must cover (edge → far side of the visible eyeball) keeps
-     * the full shell radius. Beyond it (by tuckMargin, over tuckRamp degrees) and beyond the eye
-     * width (lateralFit × visible half-width, over lateralRamp) the radius shrinks to
+     * Tuck-in: where the eyeball shows through the skin is measured at load, per vertical
+     * column of the ball. A lid vertex keeps the full shell radius only while it lies over the
+     * showing part of its column. Past that (by tuckMargin, over tuckRamp degrees) and past the
+     * eye's corners (lateralFit × measured reach, over lateralRamp) the radius shrinks to
      * tuck × eyeball radius, so the rest of the shell sinks under the skin.
      */
     tuck: number;
@@ -244,7 +246,7 @@ export interface FacePartsParams {
     tuckRamp: number;
     lateralFit: number;
     lateralRamp: number;
-    /** Lash colour only within this × the visible half-width (it fades out toward the corners). */
+    /** Lash colour only within this × the measured reach toward each corner (fades out before it). */
     lashFit: number;
   };
 }

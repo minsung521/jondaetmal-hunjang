@@ -6,6 +6,7 @@
 // the lid covering the eyeball); those outside it count as protruding.
 import * as THREE from 'three';
 import type { Eyelids } from './eyelids';
+import { nearSkinMesh, openingRange } from './skinRay';
 
 export interface ShellCheckResult {
   total: number;
@@ -16,39 +17,11 @@ export interface ShellCheckResult {
 }
 
 export function shellSkinCheck(lids: Eyelids, skin: THREE.Mesh, eyeDist: number): ShellCheckResult {
-  skin.updateMatrixWorld(true);
   const info = lids.debugLids();
   const centers = info.map((l) => l.pivot.getWorldPosition(new THREE.Vector3()));
 
-  // Skin triangles near the eyes, posed (morphs + skinning), in world space.
-  const geo = skin.geometry;
-  const index = geo.index!;
-  const rest = geo.attributes.position;
-  const near = 1.3 * eyeDist;
+  const nearMesh = nearSkinMesh(skin, centers, 1.3 * eyeDist);
   const v = new THREE.Vector3();
-  const posed = new Map<number, THREE.Vector3>();
-  const get = (i: number) => {
-    let p = posed.get(i);
-    if (!p) {
-      p = skin.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(skin.matrixWorld);
-      posed.set(i, p);
-    }
-    return p;
-  };
-  const tris: number[] = [];
-  for (let t = 0; t < index.count; t += 3) {
-    const a = index.getX(t);
-    v.fromBufferAttribute(rest, a).applyMatrix4(skin.matrixWorld);
-    if (!centers.some((c) => c.distanceTo(v) < near)) continue;
-    for (const i of [a, index.getX(t + 1), index.getX(t + 2)]) {
-      const p = get(i);
-      tris.push(p.x, p.y, p.z);
-    }
-  }
-  const nearGeo = new THREE.BufferGeometry();
-  nearGeo.setAttribute('position', new THREE.Float32BufferAttribute(tris, 3));
-  const nearMesh = new THREE.Mesh(nearGeo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-  nearMesh.updateMatrixWorld(true);
 
   const ray = new THREE.Raycaster();
   const result: ShellCheckResult = { total: 0, outside: 0, protruding: 0, perLid: [] };
@@ -70,11 +43,11 @@ export function shellSkinCheck(lids: Eyelids, skin: THREE.Mesh, eyeDist: number)
         const isOutside = !!hit && hit.distance < dist - eyeDist * 1e-3;
         if (!isOutside) continue;
         outside++;
+        // Inside the measured opening (its column's showing range, ± ~3°) is the lid doing its job.
         const local = l.pivot.worldToLocal(w.clone());
-        const r = local.length();
-        const elev = Math.atan2(local.y, local.z);
-        const inEye =
-          local.z > 0 && Math.abs(elev) <= l.halfAngle + 0.05 && Math.abs(local.x / r) <= Math.sin(l.halfAngle) * l.width * 1.05;
+        const range = openingRange(l.opening, local.x / local.length());
+        const angle = Math.atan2(local.y, local.z);
+        const inEye = local.z > 0 && !!range && angle >= range.lo - 0.05 && angle <= range.hi + 0.05;
         if (!inEye) protruding++;
       }
       result.outside += outside;
@@ -82,6 +55,6 @@ export function shellSkinCheck(lids: Eyelids, skin: THREE.Mesh, eyeDist: number)
       result.perLid.push({ name: `${l.pivot.name}/${mesh.name}`, outside, protruding });
     }
   });
-  nearGeo.dispose();
+  nearMesh.geometry.dispose();
   return result;
 }

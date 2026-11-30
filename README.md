@@ -36,6 +36,7 @@
 | `src/face/lipGap.ts` | 입술 선 근처 얇은 띠의 삼각형을 지워 틈 만들기 |
 | `src/face/lipLine.ts` | 입술 선(입꼬리→입술 중간→입꼬리)과 위/아래 입술 가르기, 여러 곳이 공유 |
 | `src/face/eyelids.ts`, `src/face/skinColor.ts` | 눈꺼풀 셸(위·아래, 눈마다), 눈 주변 텍스처에서 피부색 샘플 |
+| `src/face/skinRay.ts`, `src/face/shellCheck.ts` | 눈알이 피부 밖으로 보이는 범위 재기(열마다), 셸이 피부를 뚫는지 점검 |
 | `src/morph/MorphBuilder.ts`, `src/morph/meshTools.ts` | 단계 D 모프 생성: 핸들 합산, 턱 회전, 도포 고정·수염 판정, 모프 법선 |
 | `src/head/HeadRig.ts` | 머리 뼈 + 스키닝(도포 고정, 수염은 머리 따라감), 고개 자세 스프링 |
 | `src/expression/ExpressionDirector.ts` | 단계 E: 판정 신호 → 모프·고개·시선, 대기 모션(숨쉬기·깜빡임) |
@@ -72,10 +73,15 @@
   반말(경악 0.4초→노기)·압존법(헛기침→도리질)은 신호가 0.5를 넘을 때 시작하는 시퀀스.
   대기 깜빡임은 eyeBlink(빠른 채널 스프링 ω 45). Jev를 붙일 때는 `director.setSignals({...})`, `director.typing`만 넣으면 된다.
   브라우저 콘솔에서 `hunjang.director`로 바로 시험할 수 있다.
-- 눈꺼풀 셸은 '지금 덮어야 하는 띠'(날 → 보이는 눈알 끝)만 원래 반지름이고, 그 밖과 눈 너비 밖은
-  눈알보다 작게 말려 들어간다(`eyelids.tuck*`, `lateralFit`). 속눈썹 색은 `lashFit` 안에서만.
-  귀여운 버전은 칠해진 눈을 셸이 덮어야 해서 `tuckMargin 30`, 옆 말아넣기 끔. 콘솔 `hunjang.shellCheck()`로
-  피부 밖 셸 꼭짓점 수를 셀 수 있다.
+- 눈꺼풀 셸: 로드할 때 눈알이 피부 밖으로 보이는 범위를 눈알의 세로 열마다 광선으로 잰다(`skinRay.measureEyeOpening`).
+  셸은 x축으로만 돌아서 꼭짓점이 늘 같은 열에 있으므로, 꼭짓점이 '그 열의 보이는 범위' 위에 있을 때만 원래 반지름이고
+  그 밖(+`tuckMargin`)과 눈꼬리 너머(`lateralFit`)는 눈알보다 작게 말려 들어간다. 그래서 눈꺼풀이 어디로 움직여도
+  날부터 보이는 눈알 끝까지는 빈틈없이 덮고, 피부 위로는 튀어나오지 않는다. 속눈썹 색은 `lashFit` 안에서만.
+  깜빡임은 위꺼풀이 아래꺼풀 날을 `overlap`만큼 지나 완전히 닫힌다(겹치는 곳은 위꺼풀을 살짝 바깥에 둬 깜빡임 방지).
+  귀여운 버전은 칠해진 눈을 셸이 덮어야 해서 `tuckMargin 30`, 옆 말아넣기 끔.
+  콘솔 `hunjang.measureEyes()`는 잰 범위(도), `hunjang.shellCheck()`는 보이는 범위 밖에서 피부를 뚫은 셸 꼭짓점 수.
+- 실사 원본은 눈알·흰자가 조각+칠로 들어 있어, 우리 눈알보다 눈꼬리 쪽으로 더 길다. 3/4에서 눈을 감거나 웃을 때
+  눈꼬리에 남는 흰색은 이 원본 칠이다(셸이 덮을 눈알 밖). 미간 주름도 대부분 텍스처에 칠해져 있어 browRelax(정점 이동)로는 거의 안 풀린다.
 - 흐뭇함(공손함 높음): mouthSmile + mouthClose(입술 틈 봉합) + cheekSquint + eyeSmile(반달눈, 눈꺼풀 전용 채널)
   + browRelax, 고개 4° 기울임, 신호가 올라올 때 두 번 끄덕이고 멈춤. 미소 채널은 `CHANNEL_SPRINGS`로 0.5초쯤 차오름.
 - 이음새 정점(같은 위치, 다른 UV)은 위치로 계산하므로 같은 이동을 받는다. `?debug` → 모프 생성 → 점검에서 차이(0)를 볼 수 있다.

@@ -13,6 +13,7 @@ import { buildMouthGeometry } from './mouthInterior';
 import { Eyelids, type LidInputs } from './eyelids';
 import { sampleEyeSkin } from './skinColor';
 import { transformPositions } from '../morph/meshTools';
+import { measureEyeOpening, nearSkinMesh } from './skinRay';
 
 export interface FacePartsOptions {
   /** Root-space jawOpen displacement for the mouth interior (from MorphBuilder). */
@@ -100,7 +101,30 @@ export class FaceParts {
     }));
     this.skinSamples = skins.flatMap((k) => [`#${k.upper.getHexString()}`, `#${k.lower.getHexString()}`]);
     this.eyelids = new Eyelids(this.head, this.eyeCenters(), skins);
+    this.skinMesh = skinMesh;
     this.applyParams();
+  }
+
+  private skinMesh: THREE.Mesh;
+
+  /** The face mesh to measure the eye openings on (HeadRig swaps in its skinned copy). */
+  setSkinMesh(mesh: THREE.Mesh): void {
+    this.skinMesh = mesh;
+  }
+
+  /**
+   * Measures where each eyeball shows through the skin and lets the lids cover exactly that.
+   * Runs at load (rest pose) and again when the eyeballs are moved or resized in ?debug.
+   */
+  private measureEyeOpenings(): void {
+    if (!this.skinMesh) return;
+    this.head.updateMatrixWorld(true);
+    const pivots = this.eyelids.pivots;
+    const centers = pivots.map((p) => p.getWorldPosition(new THREE.Vector3()));
+    const near = nearSkinMesh(this.skinMesh, centers, 1.3 * this.landmarks.eyeDist);
+    const r = this.params.eyes.radius * this.landmarks.eyeDist;
+    this.eyelids.setOpenings(pivots.map((p) => measureEyeOpening(near, p, r)));
+    near.geometry.dispose();
   }
 
   /** Lid colours sampled from the texture: [L upper, L lower, R upper, R lower] (sRGB hex). */
@@ -135,8 +159,11 @@ export class FaceParts {
       eye.mesh.scale.setScalar(e.radius * ed);
       eye.pivot.visible = e.visible;
     });
-    // Lids depend on eyeball size and position.
-    if (this.eyelids) this.applyEyelids();
+    // Lids depend on eyeball size and position (and on how much of the ball shows).
+    if (this.eyelids) {
+      this.applyEyelids();
+      this.measureEyeOpenings();
+    }
     const m = this.eyeMaterial;
     m.roughness = e.roughness;
     m.clearcoat = e.clearcoat;

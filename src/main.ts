@@ -111,6 +111,7 @@ loadModel(model.url, stage.renderer)
           planeNormal: plane.normal,
         });
         rig.followers.push(parts.head);
+        parts.setSkinMesh(rig.mesh);
         const i = loaded.meshes.indexOf(mask.mesh);
         if (i >= 0) loaded.meshes[i] = rig.mesh;
         builder.replaceMesh(mask.mesh, rig.mesh);
@@ -149,6 +150,20 @@ loadModel(model.url, stage.renderer)
       stage,
       gaze,
       shellCheck: () => (p && saved ? shellSkinCheck(p.eyelids, skinMesh, saved.eyeDist) : null),
+      // Measured eye openings the lids cover (degrees): overall range and per column.
+      measureEyes: () => {
+        if (!p) return null;
+        const deg = (x: number) => +((x * 180) / Math.PI).toFixed(1);
+        return p.eyelids.debugLids().map((l) => ({
+          top: l.visible && deg(l.visible.top),
+          bottom: l.visible && deg(l.visible.bottom),
+          lateral: l.visible && +l.visible.lateral.toFixed(3),
+          alpha: deg(l.halfAngle),
+          columns: l.opening.xs
+            .map((x, j) => [+x.toFixed(2), deg(l.opening.lo[j]), deg(l.opening.hi[j])])
+            .filter((c) => !Number.isNaN(c[1])),
+        }));
+      },
     };
 
     // Landmark markers live under the model root, so stored coordinates apply directly.
