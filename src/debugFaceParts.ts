@@ -53,11 +53,20 @@ export function addFacePartsFolder(gui: GUI, parts: FaceParts, modelKey: string,
   lids.add(p.eyelids, 'blinkLowerRise', 0, 0.8, 0.01).name('blink 때 아래꺼풀 올림').onChange(motionChanged);
   lids.add(p.eyelids, 'lowerSmile', -1, 0.6, 0.01).name('웃는 눈: 아래꺼풀').onChange(motionChanged);
   lids.add(p.eyelids, 'smileUpperDrop', 0, 0.6, 0.01).name('웃는 눈: 위꺼풀 내림').onChange(motionChanged);
+  lids.add(p.eyelids, 'smileCurve', 0, 3, 0.01).name('웃는 눈: 아래꺼풀 휨 (×eyeSmile)').onChange(motionChanged);
+  lids.add(p.eyelids, 'smileCurveMax', 0, 2, 0.01).name('웃는 눈: 휨 최대').onChange(motionChanged);
   lids.add(p.eyelids, 'overlap', 0, 0.3, 0.01).name('감을 때 겹침').onChange(motionChanged);
   lids.add(p.eyelids, 'followGaze', 0, 1, 0.01).name('시선 따라가기').onChange(motionChanged);
   lids.addColor(p.eyelids, 'lashColor').name('속눈썹 선 색').onChange(lidsChanged);
   lids.add(p.eyelids, 'lashWidth', 0, 20, 0.5).name('속눈썹 선 폭(°)').onChange(lidsChanged);
+  lids.add(p.eyelids, 'edgeShade', 0.4, 1, 0.01).name('날 쪽 그늘 (색 배율)').onChange(lidsChanged);
+  lids.add(p.eyelids, 'shadeWidth', 0, 40, 0.5).name('그늘 폭(°)').onChange(lidsChanged);
+  lids
+    .add(p.eyelids, 'skinSampleDepth', 2, 30, 1)
+    .name('피부색 샘플 깊이(°)')
+    .onChange(changed(() => parts.applyEyes()));
   lids.add(p.eyelids, 'brightness', 0.6, 1.4, 0.01).name('피부색 밝기').onChange(lidsChanged);
+  lids.add(p.eyelids, 'normalFlatten', 0, 1, 0.01).name('법선 앞으로 (조명 맞춤)').onChange(lidsChanged);
   lids.add(p.eyelids, 'roughness', 0, 1, 0.01).name('거칠기').onChange(lidsChanged);
   const samples = { colors: parts.skinSamples.join(' ') };
   lids.add(samples, 'colors').name('샘플 색 L위·L아래·R위·R아래').disable();

@@ -11,7 +11,7 @@ import { createEyeTexture, redrawEyeTexture } from './eyeTexture';
 import { LipGap } from './lipGap';
 import { buildMouthGeometry } from './mouthInterior';
 import { Eyelids, type LidInputs } from './eyelids';
-import { sampleEyeSkin } from './skinColor';
+import { sampleEyeSkin, sampleOpeningSkin } from './skinColor';
 import { transformPositions } from '../morph/meshTools';
 import { measureEyeOpening, nearSkinMesh } from './skinRay';
 
@@ -123,7 +123,15 @@ export class FaceParts {
     const centers = pivots.map((p) => p.getWorldPosition(new THREE.Vector3()));
     const near = nearSkinMesh(this.skinMesh, centers, 1.3 * this.landmarks.eyeDist);
     const r = this.params.eyes.radius * this.landmarks.eyeDist;
-    this.eyelids.setOpenings(pivots.map((p) => measureEyeOpening(near, p, r)));
+    const openings = pivots.map((p) => measureEyeOpening(near, p, r));
+    // The skin colour where the lids meet the skin, per column (the lids fade into it).
+    const lids = this.params.eyelids;
+    const map = (this.skinMesh.material as THREE.MeshStandardMaterial).map;
+    const deg = Math.PI / 180;
+    const skins = pivots.map((p, k) =>
+      sampleOpeningSkin(near, p, r, openings[k], map, lids.tuckMargin * deg, lids.skinSampleDepth * deg),
+    );
+    this.eyelids.setOpenings(openings, skins);
     near.geometry.dispose();
   }
 

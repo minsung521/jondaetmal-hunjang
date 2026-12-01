@@ -17,7 +17,9 @@ export function nearSkinMesh(skin: THREE.Mesh, centers: THREE.Vector3[], near: n
     }
     return p;
   };
+  const uv = geo.attributes.uv;
   const tris: number[] = [];
+  const uvs: number[] = [];
   for (let t = 0; t < index.count; t += 3) {
     const a = index.getX(t);
     v.fromBufferAttribute(rest, a).applyMatrix4(skin.matrixWorld);
@@ -25,10 +27,13 @@ export function nearSkinMesh(skin: THREE.Mesh, centers: THREE.Vector3[], near: n
     for (const i of [a, index.getX(t + 1), index.getX(t + 2)]) {
       const p = get(i);
       tris.push(p.x, p.y, p.z);
+      if (uv) uvs.push(uv.getX(i), uv.getY(i));
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(tris, 3));
+  // UVs ride along so a ray hit can look up the skin texture (hit.uv).
+  if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
   m.updateMatrixWorld(true);
   return m;

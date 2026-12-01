@@ -53,7 +53,7 @@ export const MODELS: Record<string, ModelEntry> = {
     // Small eye openings: sit the eyeballs deeper so only a ≈0.14 disc shows and they
     // protrude ≈0.05 (otherwise they look like ping-pong balls from the side).
     // Lips are sculpted slightly apart (0.12 eyeDist), so cut a slightly thicker band.
-    faceParts: { eyes: { depth: 0.17, irisAngle: 24, pupilAngle: 10 }, lipGap: { thickness: 0.08 } },
+    faceParts: { eyes: { depth: 0.17, irisAngle: 24, pupilAngle: 10 }, lipGap: { thickness: 0.08 }, eyelids: { brightness: 1.08 } },
     // A realistic face turns uncanny when pushed: tone everything down and cap the big movers.
     expression: {
       intensity: 0.75,
@@ -218,9 +218,16 @@ export interface FacePartsParams {
     /** Lower lid edge at rest (hidden under the skin) and at full eyeSquint. */
     lowerRest: number;
     lowerSquint: number;
-    /** Smiling eyes (eyeSmile): lower lid edge rises to here, upper lid drops by this much. */
+    /** Smiling eyes (eyeSmile): the corners of the lower lid edge rise to here, the upper lid drops by this much. */
     lowerSmile: number;
     smileUpperDrop: number;
+    /** Smiling eyes: the middle of the lower lid edge bends up above its corners by this much
+     *  (× eyeSmile, same units as the edge positions), so the eye reads as a half-moon. A
+     *  straight-ahead lid edge below the eye's centre already sags (∪) seen from the front, so
+     *  it takes a fair bend to read as an arch. Capped at smileCurveMax (beyond it a full smile
+     *  turns into a sharp tent). */
+    smileCurve: number;
+    smileCurveMax: number;
     /** On eyeBlink the upper lid comes down to the lower lid; the lower lid also rises this much. */
     blinkLowerRise: number;
     /** On a blink the upper lid comes down past the lower lid's edge by this much; squint and
@@ -234,8 +241,20 @@ export interface FacePartsParams {
     /** Dark lash line along each edge (angular width in degrees). */
     lashColor: string;
     lashWidth: number;
-    /** Multiplier on the skin colour sampled from the texture around the eye. */
+    /** Shadow toward the edge: colour × edgeShade at the edge, back to the skin colour over
+     *  shadeWidth degrees. */
+    edgeShade: number;
+    shadeWidth: number;
+    /** Away from the edge each lid takes the skin colour where it meets the skin, sampled per
+     *  column of the eye over this many degrees past that line (past tuckMargin). */
+    skinSampleDepth: number;
+    /** …but each column stays within ± this fraction of the eye's overall skin colour. */
+    skinSampleRange: number;
+    /** Multiplier on the lid skin colour. */
     brightness: number;
+    /** Lid normals bent this far (0..1) toward straight ahead, so the lids are lit like the
+     *  face around them instead of like the underside of a ball. */
+    normalFlatten: number;
     roughness: number;
     /**
      * Tuck-in: where the eyeball shows through the skin is measured at load, per vertical
@@ -301,15 +320,22 @@ export const FACE_PARTS: FacePartsParams = {
     squintUpperDrop: 0.15,
     lowerRest: -1.15,
     lowerSquint: -0.35,
-    lowerSmile: 0.05,
+    lowerSmile: -0.6,
     smileUpperDrop: 0.15,
+    smileCurve: 1.75,
+    smileCurveMax: 0.8,
     blinkLowerRise: 0.7,
     overlap: 0.12,
     upperLift: 0.012,
     followGaze: 0.35,
     lashColor: '#3a2418',
     lashWidth: 6,
+    edgeShade: 0.8,
+    shadeWidth: 16,
+    skinSampleDepth: 10,
+    skinSampleRange: 0.1,
     brightness: 1,
+    normalFlatten: 0.8,
     roughness: 0.6,
     tuck: 0.8,
     tuckMargin: 3,
@@ -643,7 +669,7 @@ export const SIGNAL_RULES: SignalRule[] = [
     from: 2.5,
     to: 4,
     reaction: {
-      morphs: { mouthSmile: 0.7, mouthClose: 1, cheekSquint: 0.6, eyeSmile: 0.7, browRelax: 0.7 },
+      morphs: { mouthSmile: 0.7, mouthClose: 1, cheekSquint: 0.6, eyeSmile: 0.45, browRelax: 0.7 },
       head: { roll: 4 },
     },
     // Two slow nods when it comes on, then still.
