@@ -1,7 +1,9 @@
 // Entry point.
 //   ?model=hunjang | hunjang-real | facecap   choose the face
 //   ?debug                                    lil-gui panel + FPS meter (+ saved landmarks)
+//                                             + stage F judge panel (raw answers, eval set)
 //   ?landmarks                                landmark picking tool
+//   ?mock[=429|quota|error]                   fake judge answers (no /api/judge call)
 import * as THREE from 'three';
 import {
   DEFAULT_MODEL,
@@ -32,12 +34,21 @@ import { HeadRig } from './head/HeadRig';
 import { ExpressionDirector } from './expression/ExpressionDirector';
 import { addSignalFolder } from './debugSignals';
 import { shellSkinCheck } from './face/shellCheck';
+import { JudgeClient, httpTransport, mockTransport } from './judge/JudgeClient';
+import { answersToSignals } from './judge/signals';
+import { createJudgeDebug } from './judge/judgeDebug';
+import type { MockMode } from './judge/mock';
+import { createMessageInput } from './ui/messageInput';
 
 const params = new URLSearchParams(location.search);
 const modelKey = params.get('model') && MODELS[params.get('model')!] ? params.get('model')! : DEFAULT_MODEL;
 const model = MODELS[modelKey];
 const debug = params.has('debug');
 const landmarkMode = params.has('landmarks');
+const mockParam = params.get('mock');
+const mockMode: MockMode | null =
+  mockParam === null ? null : (['429', 'quota', 'error'] as const).find((m) => m === mockParam) ?? 'ok';
+if (debug) document.body.classList.add('debug');
 
 const hud = document.getElementById('hud')!;
 const stage = createStage(document.getElementById('app')!);
@@ -139,11 +150,23 @@ loadModel(model.url, stage.renderer)
       caps: { ...EXPRESSION_DEFAULTS.caps, ...model.expression?.caps },
     };
     director = new ExpressionDirector(engine, expression, rig);
+
+    // Stage F: message box → judge (debounced, cached, via /api/judge) → signals → face.
+    const judge = new JudgeClient(mockMode ? mockTransport(mockMode) : httpTransport, mockMode);
+    const d = director;
+    judge.onTyping = (typing) => (d.typing = typing);
+    judge.onResult = (result) => d.setSignals(answersToSignals(result.answers));
+    judge.onEmpty = () => d.resetSignals();
+    if (!landmarkMode) {
+      createMessageInput({ onInput: (text) => judge.input(text), onBlur: () => judge.blur() });
+      if (debug) createJudgeDebug(judge);
+    }
     // For trying things from the browser console until Jev is connected.
     const skinMesh = rig?.mesh ?? loaded.meshes[0];
     const p = parts;
     (window as unknown as { hunjang: unknown }).hunjang = {
       director,
+      judge,
       engine,
       rig,
       parts,

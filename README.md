@@ -18,6 +18,7 @@
 | --- | --- |
 | `?debug` | 모프 슬라이더·스프링(ω, 감쇠비), 모프 생성 조정·얼굴 부품 조정(+ JSON 복사), FPS, 저장된 기준점 표시 |
 | `?landmarks` | 기준점 17개 찍기 도구. 다 찍으면 JSON 텍스트 상자 + 복사 버튼 |
+| `?mock` | 판정을 가짜 답으로 대신(서버 호출 없음). `?mock=429`(재시도 2회 표시), `?mock=quota`(무료 한도 소진), `?mock=error` |
 
 훈장님 두 모델 모두 삼각형 약 5만, 텍스처 2048px WebP(원본 4096px PNG에서 축소).
 
@@ -48,6 +49,14 @@
 | `src/loadModel.ts` | GLTFLoader + KTX2Loader(`public/libs/basis/`) + MeshoptDecoder |
 | `src/stage.ts` | 렌더러·조명·카메라·OrbitControls |
 | `src/debugPanel.ts` | `?debug` 패널과 FPS |
+| `api/judge.ts` | 단계 F 서버 함수(Vercel). `POST /api/judge {text}` → 판정 모델의 원본 답. 질문은 config, 키는 환경변수 |
+| `api/_lib/decisionModel.ts` | 판정 모델 호출 어댑터(지금은 Cloudflare Workers AI REST). 호스트를 바꿀 때 이 파일만 바꾼다 |
+| `src/judge/JudgeClient.ts` | 입력 → 0.7초 쉬면 요청, 캐시, 이전 요청 취소·늦은 답 버리기, 한도 소진 시 00:00 UTC까지 멈춤 |
+| `src/judge/signals.ts` | 답 → 신호(공손함 = 5단계 확률 가중 평균, 확신도 = 공손함 답의 confidence, 나머지 = '예' 확률) |
+| `src/judge/judgeDebug.ts`, `src/judge/evaluate.ts` | `?debug` 판정 패널(원본 답·지연·토큰·재시도·오류), 평가 세트 실행과 신호별 정답률 표 |
+| `src/judge/mock.ts` | `?mock` 가짜 답 |
+| `src/ui/messageInput.ts` | 화면 아래 입력창(300자) |
+| `src/data/jev-eval.json` | 평가 세트 24문장(공손·반말·압존법·사물 존대·아첨·경박 각 4)과 기대 신호 |
 
 ## 설계 메모
 
@@ -90,6 +99,13 @@
   눈꼬리에 남는 흰색은 이 원본 칠이다(셸이 덮을 눈알 밖). 미간 주름도 대부분 텍스처에 칠해져 있어 browRelax(정점 이동)로는 거의 안 풀린다.
 - 흐뭇함(공손함 높음): mouthSmile + mouthClose(입술 틈 봉합) + cheekSquint + eyeSmile(반달눈, 눈꺼풀 전용 채널)
   + browRelax, 고개 4° 기울임, 신호가 올라올 때 두 번 끄덕이고 멈춤. 미소 채널은 `CHANNEL_SPRINGS`로 0.5초쯤 차오름.
+- 단계 F(판정): 입력창 → `JudgeClient`(멈추고 0.7초, 2자 미만·같은 문장은 요청 안 함, 새 요청이 이전 요청을 취소)
+  → `/api/judge` → 어댑터 → 판정 모델. 모델은 문장만 판정하고(공손함 score 5단계 + noul 5개), 표정은 기존 `SIGNAL_RULES`가 정한다.
+  429는 서버에서 0.5초·1초 두 번 재시도, Cloudflare 3036(하루 무료 10,000 뉴런 소진)은 재시도 없이 마지막 신호 유지 + 00:00 UTC까지 요청 중지.
+  오류는 어떤 경우든 마지막 신호를 유지하고 `?debug`에만 보인다.
+- 판정 모델은 `JUDGE.model = '@cf/cloudflare/clef-flash'`(Workers AI 자체 모델, 뉴런 과금 → 하루 무료 할당 안).
+  `typesafe/jev`는 Cloudflare 문서상 서드파티 모델이라 AI Gateway 선불 크레딧(Unified Billing, 카드 결제)으로만 과금되어 무료로 쓸 수 없다.
+  두 모델은 같은 질문 형식(noul/choice/score)과 같은 답 형식을 쓰므로 `JUDGE.model` 한 줄로 바꿀 수 있다(어댑터가 두 호출 방식 모두 처리).
 - 이음새 정점(같은 위치, 다른 UV)은 위치로 계산하므로 같은 이동을 받는다. `?debug` → 모프 생성 → 점검에서 차이(0)를 볼 수 있다.
 
 ## 개발
@@ -98,5 +114,8 @@
 npm install
 npm run dev
 ```
+
+판정 서버 함수(`api/judge.ts`)는 Vercel에서만 돈다. 로컬(`npm run dev`, `vite preview`)에서는 `?mock`으로 화면 흐름을 본다.
+Vercel 환경변수: `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`(Workers AI 권한).
 
 작업 지시문: [docs/claude-code-prompt.md](docs/claude-code-prompt.md)

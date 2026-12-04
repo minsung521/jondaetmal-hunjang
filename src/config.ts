@@ -789,3 +789,91 @@ export const HEAD_RIG = {
   dampingRatio: 0.8,
   limits: { pitch: 15, yaw: 15, roll: 12, forward: 0.25 },
 };
+
+// ── Stage F: sentence judgement (decision model on Cloudflare Workers AI) ──────────────────
+// The model only judges the sentence; which face to make stays with SIGNAL_RULES above.
+// Question ids are the signal names they feed (see src/judge/signals.ts).
+
+export type JudgeQuestion =
+  | { type: 'noul'; instructions: string; criteria?: { true: string; false: string } }
+  | { type: 'choice'; instructions: string; criteria: Record<string, string> }
+  | { type: 'score'; instructions: string; criteria: string[] };
+
+export const JUDGE = {
+  /**
+   * Decision model, called only from api/judge.ts (adapter: api/_lib/decisionModel.ts).
+   * '@cf/cloudflare/clef-flash' is hosted by Workers AI and billed in neurons, so it fits the
+   * free 10,000 neurons/day. 'typesafe/jev' is a third-party model that Cloudflare bills only
+   * through prepaid AI Gateway credits (Unified Billing), i.e. not free.
+   */
+  model: '@cf/cloudflare/clef-flash',
+  /** Neurons per million input tokens of that model (output is free), for the eval read-out. */
+  neuronsPerMInputTokens: 3455,
+  /** Ask this long after typing stops (ms). */
+  debounceMs: 700,
+  /** Shorter messages are not sent. */
+  minChars: 2,
+  /** The input box takes at most this many characters (the server enforces it too). */
+  maxChars: 300,
+  /** Server-side waits before retrying a 429 (rate limit, not the daily allowance). */
+  retryDelaysMs: [500, 1000],
+  /** Client gives up on a request after this long (ms). */
+  timeoutMs: 12000,
+  /** Results remembered per exact sentence (client side). */
+  cacheSize: 200,
+  /** Pause between evaluation-set requests (ms), to stay clear of rate limits. */
+  evalPauseMs: 300,
+  /** What the model is told about the situation; the typed message goes in `message`. */
+  situation:
+    '학생이 서당 훈장님께 채팅으로 보내는 메시지입니다. 훈장님은 나이가 아주 많은 어른이고, ' +
+    '말하는 학생보다 훨씬 윗사람입니다. 메시지에 나오는 아버지·형·선배 같은 다른 윗사람도 훈장님보다는 아랫사람입니다.',
+  questions: {
+    politeness: {
+      type: 'score',
+      instructions: '`message`는 한국어 존댓말 기준으로 훈장님께 얼마나 공손한가요?',
+      criteria: [
+        '반말·명령조이거나 무례하다 (예: "야", "~해라", "~냐?", 비꼬기)',
+        '반말과 존댓말이 섞였거나, 해요체라도 퉁명스럽고 예의가 없다',
+        '해요체로 기본 예의는 지키지만 높임 표현이 거의 없는 평범한 말이다',
+        '해요체·하십시오체에 "-시-"나 높임 어휘(드리다, 말씀, 여쭙다, 계시다)를 바르게 쓴 공손한 말이다',
+        '하십시오체나 정중한 높임을 처음부터 끝까지 지키고 인사·감사·양해 표현까지 갖춘 매우 공손한 말이다',
+      ],
+    },
+    banmal: {
+      type: 'noul',
+      instructions:
+        '`message`의 문장 끝이 반말(해체·해라체: "~해", "~야", "~냐", "~자", "~해라", "~줘")인가요? ' +
+        '해요체("~요")나 하십시오체("~니다")로 끝나면 아니오입니다.',
+      criteria: { true: '문장 끝이 반말이다', false: '문장 끝이 해요체나 하십시오체다' },
+    },
+    wrongHonorific: {
+      type: 'noul',
+      instructions:
+        '`message`가 사람이 아닌 사물·음식·금액·상품·시간을 주어로 "-시-"를 붙여 높였나요? ' +
+        '(예: "커피 나오셨습니다", "품절이세요", "만 원이십니다", "책이 도착하실 거예요")',
+      criteria: { true: '사물·금액 같은 것을 높였다', false: '높임을 사람에게만 썼거나 높임이 없다' },
+    },
+    apjonbeop: {
+      type: 'noul',
+      instructions:
+        '압존법: 가장 높은 어른(훈장님)께 말할 때는 그보다 낮은 윗사람(아버지, 어머니, 형, 누나, 선배)을 높이지 않는 것이 전통 예법입니다. ' +
+        '`message`가 훈장님께 말하면서 그런 윗사람을 "-시-"나 "께서"로 높였나요?',
+      criteria: {
+        true: '훈장님보다 낮은 윗사람을 "-시-"나 "께서"로 높였다',
+        false: '그런 윗사람이 나오지 않거나 높이지 않았다',
+      },
+    },
+    flattery: {
+      type: 'noul',
+      instructions:
+        '`message`가 훈장님을 지나치게 치켜세우는 아첨·아부인가요? 담백한 감사나 인사는 아니오입니다.',
+      criteria: { true: '과장된 칭찬으로 비위를 맞춘다', false: '칭찬이 없거나 담백한 감사·인사다' },
+    },
+    frivolous: {
+      type: 'noul',
+      instructions:
+        '`message`가 어른께 하기에 경박한가요? ("ㅋㅋ", "ㅎㅎ", "킹받네", "개웃겨", "짱", "~용", 이모티콘 같은 장난스러운 인터넷 말투)',
+      criteria: { true: '가볍고 장난스러운 말투다', false: '진지하고 차분한 말투다' },
+    },
+  } satisfies Record<string, JudgeQuestion>,
+};

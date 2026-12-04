@@ -1,4 +1,4 @@
-// ?debug folder for stage E: judgement signal sliders (no Jev yet), quick presets,
+// ?debug folder for stage E: judgement signal sliders (they follow the stage F judge live), quick presets,
 // the model's intensity knobs and a read-out of which reactions are running.
 import type GUI from 'lil-gui';
 import { SIGNAL_DEFAULTS, SIGNAL_RANGES, type SignalName } from './config';
@@ -33,9 +33,9 @@ export function addSignalFolder(gui: GUI, director: ExpressionDirector): void {
   folder.add(director, 'enabled').name('신호로 표정 움직이기');
   const sliders = (Object.keys(SIGNAL_DEFAULTS) as SignalName[]).map((name) => {
     const [lo, hi] = SIGNAL_RANGES[name];
-    return folder.add(director.signals, name, lo, hi, hi > 1 ? 0.1 : 0.01).name(LABELS[name]);
+    return folder.add(director.signals, name, lo, hi, hi > 1 ? 0.1 : 0.01).name(LABELS[name]).listen();
   });
-  const typing = folder.add(director, 'typing').name('입력 중 (판정 전)');
+  const typing = folder.add(director, 'typing').name('입력 중 (판정 전)').listen();
   const refresh = () => {
     for (const c of sliders) c.updateDisplay();
     typing.updateDisplay();
