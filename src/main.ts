@@ -4,6 +4,7 @@
 //                                             + stage F judge panel (raw answers, eval set)
 //   ?landmarks                                landmark picking tool
 //   ?mock[=429|quota|error]                   fake judge answers (no /api/judge call)
+//   ?demo=ban|jon                             types a reference sentence (implies ?mock)
 import * as THREE from 'three';
 import {
   DEFAULT_MODEL,
@@ -38,6 +39,7 @@ import { JudgeClient, httpTransport, mockTransport } from './judge/JudgeClient';
 import { answersToSignals } from './judge/signals';
 import { createJudgeDebug } from './judge/judgeDebug';
 import type { MockMode } from './judge/mock';
+import { DEMOS, playDemo } from './judge/demo';
 import { createMessageInput } from './ui/messageInput';
 
 const params = new URLSearchParams(location.search);
@@ -45,9 +47,10 @@ const modelKey = params.get('model') && MODELS[params.get('model')!] ? params.ge
 const model = MODELS[modelKey];
 const debug = params.has('debug');
 const landmarkMode = params.has('landmarks');
+const demo = DEMOS[params.get('demo') ?? ''] ?? null;
 const mockParam = params.get('mock');
 const mockMode: MockMode | null =
-  mockParam === null ? null : (['429', 'quota', 'error'] as const).find((m) => m === mockParam) ?? 'ok';
+  mockParam === null ? (demo ? 'ok' : null) : (['429', 'quota', 'error'] as const).find((m) => m === mockParam) ?? 'ok';
 if (debug) document.body.classList.add('debug');
 
 const hud = document.getElementById('hud')!;
@@ -158,8 +161,9 @@ loadModel(model.url, stage.renderer)
     judge.onResult = (result) => d.setSignals(answersToSignals(result.answers));
     judge.onEmpty = () => d.resetSignals();
     if (!landmarkMode) {
-      createMessageInput({ onInput: (text) => judge.input(text), onBlur: () => judge.blur() });
-      if (debug) createJudgeDebug(judge);
+      const box = createMessageInput({ onInput: (text) => judge.input(text), onBlur: () => judge.blur() });
+      if (debug) createJudgeDebug(judge, d);
+      if (demo) startDemo(box, demo.text, demo.label);
     }
     // For trying things from the browser console until Jev is connected.
     const skinMesh = rig?.mesh ?? loaded.meshes[0];
@@ -251,3 +255,22 @@ stage.renderer.setAnimationLoop((time) => {
   stage.render();
   panel?.tick();
 });
+
+/** ?demo: a small bar with replay, and the first run a moment after the face is ready. */
+function startDemo(box: HTMLInputElement, text: string, label: string): void {
+  const bar = document.createElement('div');
+  bar.className = 'demo-bar';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = `데모 다시 (${label}, mock)`;
+  bar.append(button);
+  document.body.append(bar);
+  let stop: AbortController | null = null;
+  const play = () => {
+    stop?.abort();
+    stop = new AbortController();
+    void playDemo(box, text, stop.signal);
+  };
+  button.addEventListener('click', play);
+  setTimeout(play, 1200);
+}

@@ -14,7 +14,7 @@
       .msg-input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font: 16px system-ui, sans-serif; color: #222; padding: 4px 2px; }
       .msg-count { font-size: 11px; color: #888; font-variant-numeric: tabular-nums; }
       /* Stage F: ?debug judge panel */
-      .judge-debug { position: fixed; left: 12px; bottom: 76px; width: 400px; max-width: calc(100vw - 24px); max-height: calc(100vh - 230px); overflow: auto; padding: 8px 10px; background: rgba(20,20,20,.88); color: #eee; font-size: 11.5px; line-height: 1.45; border-radius: 8px; z-index: 7; box-sizing: border-box; }
+      .judge-debug { position: fixed; left: 12px; bottom: 76px; width: 440px; max-width: calc(100vw - 24px); max-height: calc(100vh - 230px); overflow: auto; padding: 8px 10px; background: rgba(20,20,20,.88); color: #eee; font-size: 11.5px; line-height: 1.45; border-radius: 8px; z-index: 7; box-sizing: border-box; }
       .judge-debug .jd-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; margin-bottom: 4px; gap: 8px; }
       .judge-debug button { font: inherit; padding: 3px 8px; border: 0; border-radius: 4px; background: #444; color: #fff; cursor: pointer; }
       .judge-debug button:hover { background: #666; }
@@ -30,6 +30,15 @@
       .judge-debug .jd-eval { margin-top: 6px; border-top: 1px solid #444; padding-top: 6px; }
       .judge-debug .jd-detail { padding-left: 18px; margin: 4px 0; }
       .judge-debug .jd-detail li { margin-bottom: 3px; }
+      .judge-debug .jd-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .judge-debug .jd-sub { margin-top: 6px; font-weight: 700; color: #ddd; }
+      .judge-debug .jd-top td { color: #ffd479; }
+      .judge-debug .jd-bar.jd-warm span { background: #ffb74d; }
+      .judge-debug .jd-morphs { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 2px 0 4px; }
+      .judge-debug .jd-morph { white-space: nowrap; }
+      .judge-debug .jd-morph .jd-bar { width: 32px; }
+      .demo-bar { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 8; }
+      .demo-bar button { font: 13px system-ui, sans-serif; padding: 6px 12px; border: 0; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; cursor: pointer; }
       /* ?debug: keep the message box clear of the lil-gui column on the right */
       body.debug .msg-bar { left: 12px; transform: none; width: min(640px, calc(100vw - 290px)); }
       @media (max-width: 600px) { .judge-debug { max-height: 40vh; bottom: 72px; } body.debug .msg-bar { width: calc(100vw - 24px); } }

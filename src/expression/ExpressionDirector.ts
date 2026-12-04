@@ -1,21 +1,30 @@
-// Stage E: turns judgement signals into morph targets, head pose and gaze.
+// Stage E/F: judgement signals → morph targets, head pose and gaze, in layers.
 //
-// Each SIGNAL_RULES entry maps one signal to an activation (0..1) and a reaction (morphs, head
-// pose, gaze, nod/shake), either steady or as a timed sequence. Every frame:
-//   1. all contributions to the same morph are summed and clamped to 0..1,
-//   2. multiplied by the model's intensity (except exempt morphs such as eyeBlink),
-//   3. limited by the model's per-morph cap,
-//   4. sent to the engine with one setTarget per morph.
-// Head pose goals are summed, limited and scaled by the model's headIntensity; motions
-// (nod/shake/breathing) are added on top. Idle breathing and blinking always run.
+//  1. Emotion layer (the base face): EMOTION_POSES blended by the emotion probabilities,
+//     sharpened (p^γ, renormalised), each emotion's weight smoothed with its own spring
+//     (surprise quick, moods slower), scaled by f(intensity). Absolute values: the model's
+//     expression.intensity / headIntensity do not apply.
+//  2. Lecture layer (events): SIGNAL_RULES sequences (반말, 압존법, 사물 존대, 흐뭇 nod) added on
+//     top, scaled by expression.intensity / headIntensity as before.
+//  3. Life: a 0.15 s pop whenever the top emotion changes, tiny idle noise, breathing, blinks.
+//
+// Every contribution is summed per engine channel (so "mouthSmile" and "mouthSmileLeft" add up
+// instead of overwriting each other), clamped to 0..1, limited by the model's caps, and sent
+// with one setTarget per channel.
 import {
   CHANNEL_SPRINGS,
+  EMOTIONS,
+  EMOTION_BLEND,
+  EMOTION_POP,
+  EMOTION_POSES,
   ENGINE,
   HEAD_RIG,
   IDLE,
+  IDLE_NOISE,
   SIGNAL_DEFAULTS,
   SIGNAL_RULES,
   TYPING,
+  type Emotion,
   type HeadMotion,
   type HeadPose,
   type ModelExpression,
@@ -23,10 +32,11 @@ import {
   type SignalName,
   type SignalRule,
 } from '../config';
-import type { ExpressionEngine } from '../ExpressionEngine';
+import { stepSpring, type ExpressionEngine } from '../ExpressionEngine';
 import type { HeadRig } from '../head/HeadRig';
 
 const POSE_KEYS = ['pitch', 'yaw', 'roll', 'forward'] as const;
+type Pose = Required<HeadPose>;
 
 interface SequenceState {
   active: boolean;
@@ -40,25 +50,51 @@ export interface GazeRequest {
   weight: number;
 }
 
+/** What the ?debug panel shows about the blend. */
+export interface DirectorDebug {
+  /** Smoothed, sharpened emotion weights (sum ≈ 1). */
+  weights: Record<Emotion, number>;
+  /** Smoothed intensity (0..4) and the pose scale f(intensity). */
+  intensity: number;
+  scale: number;
+  top: Emotion | null;
+  /** Final morph targets per channel (after caps), non-zero ones. */
+  morphs: Record<string, number>;
+}
+
+const zeroPose = (): Pose => ({ pitch: 0, yaw: 0, roll: 0, forward: 0 });
+
 export class ExpressionDirector {
   readonly signals: Record<SignalName, number> = { ...SIGNAL_DEFAULTS };
   typing = false;
   /** Off = leave the engine alone (manual morph sliders in ?debug). */
   enabled = true;
-  /** Latest gaze request from signals/typing. */
+  /** Latest gaze request from emotions/events/typing. */
   gaze: GazeRequest = { x: 0, y: 0, weight: 0 };
-  /** Labels of the rules currently reacting (for the debug panel). */
+  /** Labels of what is currently reacting (for the debug panel). */
   activeRules: string[] = [];
   /** Slow-motion for inspecting sequences (1 = real time). */
   timeScale = 1;
   /** Idle motions; can be switched off while inspecting a still. */
   idleBlink = true;
   idleBreathing = true;
+  idleNoise = true;
+  /** Live-tunable copy of EMOTION_BLEND (?debug sliders). */
+  readonly blend = { ...EMOTION_BLEND, settleFor: { ...EMOTION_BLEND.settleFor } };
+  debug: DirectorDebug;
 
   private time = 0;
   private sequences = new Map<SignalRule, SequenceState>();
   private controlled = new Set<string>();
   private blink = { next: 2, closedUntil: -1, double: false };
+  private weights = new Map<Emotion, { x: number; v: number }>(
+    EMOTIONS.map((e) => [e, { x: e === 'neutral' ? 1 : 0, v: 0 }]),
+  );
+  private intensity = { x: 0, v: 0 };
+  private top: Emotion | null = null;
+  private popT = Infinity;
+  private channelCache = new Map<string, string[]>();
+  private noisePhases = new Map<string, number[]>();
 
   constructor(
     private engine: ExpressionEngine,
@@ -69,12 +105,7 @@ export class ExpressionDirector {
     // A blink has to be quick; give that channel its own fast spring.
     engine.setTarget('eyeBlink', 0, { omega: IDLE.blink.omega });
     for (const [name, spring] of Object.entries(CHANNEL_SPRINGS)) engine.setTarget(name, 0, spring);
-    for (const r of rules) {
-      for (const reaction of [r.reaction, ...(r.sequence?.phases ?? [])]) {
-        for (const name of Object.keys(reaction?.morphs ?? {})) this.controlled.add(name);
-      }
-    }
-    this.controlled.add('eyeBlink');
+    this.debug = { weights: this.weightRecord(), intensity: 0, scale: 0, top: null, morphs: {} };
   }
 
   setSignals(values: Partial<Record<SignalName, number>>): void {
@@ -86,6 +117,38 @@ export class ExpressionDirector {
     this.typing = false;
   }
 
+  /** Engine channel names a requested morph name drives (combined names → both sides). */
+  private channels(name: string): string[] {
+    let out = this.channelCache.get(name);
+    if (!out) {
+      out = this.engine.resolve(name).map((c) => c.name);
+      this.channelCache.set(name, out);
+    }
+    return out;
+  }
+
+  private addMorphs(into: Map<string, number>, morphs: Record<string, number> | undefined, scale: number): void {
+    if (!morphs || scale === 0) return;
+    for (const [name, v] of Object.entries(morphs)) {
+      for (const ch of this.channels(name)) into.set(ch, (into.get(ch) ?? 0) + v * scale);
+    }
+  }
+
+  /** Smooth noise in −1..1, different per key (three incommensurate sines). */
+  private noise(key: string): number {
+    let ph = this.noisePhases.get(key);
+    if (!ph) {
+      ph = [Math.random(), Math.random(), Math.random()].map((r) => r * Math.PI * 2);
+      this.noisePhases.set(key, ph);
+    }
+    const w = 2 * Math.PI * IDLE_NOISE.speed * this.time;
+    return 0.5 * Math.sin(w * 0.73 + ph[0]) + 0.3 * Math.sin(w * 1.37 + ph[1]) + 0.2 * Math.sin(w * 2.11 + ph[2]);
+  }
+
+  private weightRecord(): Record<Emotion, number> {
+    return Object.fromEntries(EMOTIONS.map((e) => [e, this.weights.get(e)!.x])) as Record<Emotion, number>;
+  }
+
   update(rawDt: number): void {
     // Same cap as the engine: on a slow frame time runs a little slow instead of skipping a
     // whole phase (the 0.4 s shock must still show on a phone dropping frames).
@@ -93,30 +156,76 @@ export class ExpressionDirector {
     this.time += dt;
     if (!this.enabled) return;
 
-    const morphs = new Map<string, number>();
-    const pose: Required<HeadPose> = { pitch: 0, yaw: 0, roll: 0, forward: 0 };
-    const offset: Required<HeadPose> = { pitch: 0, yaw: 0, roll: 0, forward: 0 };
+    const emotion = new Map<string, number>(); // absolute (no model intensity)
+    const events = new Map<string, number>(); // × expression.intensity (except exempt)
+    const direct = new Map<string, number>(); // pop, noise, blink: as is
+    const emoPose = zeroPose();
+    const evPose = zeroPose();
+    const offset = zeroPose();
     let gx = 0;
     let gy = 0;
     let gw = 0;
     this.activeRules = [];
 
-    const add = (r: Reaction, a: number, motionTime: number, phaseLength?: number) => {
+    // 1. Emotion layer.
+    const b = this.blend;
+    const p = EMOTIONS.map((e) => Math.max(0, this.signals[e] ?? 0));
+    const sharp = p.map((x) => x ** b.gamma);
+    const sum = sharp.reduce((a, c) => a + c, 0);
+    const goal = sum > 1e-6 ? sharp.map((x) => x / sum) : EMOTIONS.map((e) => (e === 'neutral' ? 1 : 0));
+    if (sum > 1e-6) {
+      const k = p.indexOf(Math.max(...p));
+      const now = EMOTIONS[k];
+      if (this.top !== null && now !== this.top && now !== 'neutral' && p[k] >= EMOTION_POP.minProbability) {
+        this.popT = 0;
+      }
+      this.top = now;
+    }
+    EMOTIONS.forEach((e, i) => {
+      const w = this.weights.get(e)!;
+      const settle = b.settleFor[e] ?? b.settle;
+      [w.x, w.v] = stepSpring(w.x, w.v, goal[i], 4.7 / Math.max(settle, 0.02), 1, dt);
+    });
+    const iGoal = Math.min(4, Math.max(0, this.signals.intensity ?? 0));
+    [this.intensity.x, this.intensity.v] = stepSpring(
+      this.intensity.x,
+      this.intensity.v,
+      iGoal,
+      4.7 / Math.max(b.intensitySettle, 0.02),
+      1,
+      dt,
+    );
+    const scale = b.fMin + (b.fMax - b.fMin) * Math.min(1, Math.max(0, this.intensity.x / 4));
+    for (const e of EMOTIONS) {
+      const w = Math.max(0, this.weights.get(e)!.x) * scale;
+      if (w < 1e-4) continue;
+      const pose: Reaction = EMOTION_POSES[e];
+      this.addMorphs(emotion, pose.morphs, w);
+      for (const key of POSE_KEYS) emoPose[key] += (pose.head?.[key] ?? 0) * w;
+      if (pose.gaze) {
+        gx += (pose.gaze.x ?? 0) * w;
+        gy += (pose.gaze.y ?? 0) * w;
+        gw += w;
+      }
+    }
+    if (this.top && this.top !== 'neutral') this.activeRules.push(`감정: ${this.top} (강도 ${this.intensity.x.toFixed(1)})`);
+
+    // 2. Lecture events.
+    const addEvent = (r: Reaction, a: number, motionTime: number, phaseLength?: number) => {
       if (a <= 0) return;
-      for (const [name, v] of Object.entries(r.morphs ?? {})) morphs.set(name, (morphs.get(name) ?? 0) + v * a);
-      for (const k of POSE_KEYS) pose[k] += (r.head?.[k] ?? 0) * a;
+      this.addMorphs(events, r.morphs, a);
+      for (const key of POSE_KEYS) evPose[key] += (r.head?.[key] ?? 0) * a;
       if (r.gaze) {
         gx += (r.gaze.x ?? 0) * a;
         gy += (r.gaze.y ?? 0) * a;
-        gw = Math.max(gw, a);
+        gw += a;
       }
       if (r.motion) this.addMotion(offset, r.motion, a, motionTime, phaseLength);
     };
-
     for (const rule of this.rules) {
       const a = activation(this.signals[rule.signal], rule.from, rule.to);
       if (rule.reaction) {
-        add(rule.reaction, a, this.time);
+        addEvent(rule.reaction, a, this.time);
         if (a > 0.05) this.activeRules.push(rule.label);
       }
       if (rule.sequence) {
@@ -137,52 +246,79 @@ export class ExpressionDirector {
             k++;
           }
           const phase = phases[k];
-          // A finished last phase with a duration simply stops contributing.
-          if (phase.duration === undefined || t < phase.duration) add(phase, a, t, phase.duration);
-          this.activeRules.push(`${rule.label} [${k + 1}/${phases.length}]`);
+          // A finished last phase with a duration simply stops contributing (until re-armed).
+          if (phase.duration === undefined || t < phase.duration) {
+            addEvent(phase, a, t, phase.duration);
+            this.activeRules.push(`${rule.label} [${k + 1}/${phases.length}]`);
+          }
           st.t += dt;
         }
       }
     }
 
+    // Typing: eyes drift toward the message box, only partly.
     if (this.typing) {
-      add(TYPING, 1, this.time);
-      this.activeRules.push('입력 중: 시선 아래로');
+      gx += (TYPING.gaze?.x ?? 0) * TYPING.weight;
+      gy += (TYPING.gaze?.y ?? 0) * TYPING.weight;
+      gw += TYPING.weight;
+      this.activeRules.push('입력 중: 시선 살짝 아래로');
     }
 
-    // Idle: blinking (as a morph contribution) and breathing (as a head offset).
-    if (this.idleBlink) morphs.set('eyeBlink', (morphs.get('eyeBlink') ?? 0) + this.blinkValue());
-    const b = IDLE.breathing;
-    const breath = this.idleBreathing ? Math.sin((2 * Math.PI * this.time) / b.period) : 0;
-    offset.pitch += b.pitch * breath;
-    offset.forward += b.forward * breath;
+    // 3. Life: pop on a new top emotion, idle noise, blinks, breathing.
+    if (this.popT < EMOTION_POP.duration) {
+      const env = Math.sin((Math.PI * this.popT) / EMOTION_POP.duration);
+      this.addMorphs(direct, EMOTION_POP.morphs, env);
+      this.popT += dt;
+    }
+    if (this.idleNoise) {
+      for (const [name, amp] of Object.entries(IDLE_NOISE.morphs)) {
+        this.addMorphs(direct, { [name]: ((this.noise(name) + 1) / 2) * amp }, 1);
+      }
+      for (const key of ['pitch', 'yaw', 'roll'] as const) offset[key] += this.noise(`head.${key}`) * IDLE_NOISE.head[key];
+    }
+    if (this.idleBlink) this.addMorphs(direct, { eyeBlink: this.blinkValue() }, 1);
+    const br = IDLE.breathing;
+    const breath = this.idleBreathing ? Math.sin((2 * Math.PI * this.time) / br.period) : 0;
+    offset.pitch += br.pitch * breath;
+    offset.forward += br.forward * breath;
 
-    // Morphs: sum → clamp 0..1 → model intensity → per-morph cap.
+    // Morphs: per channel, emotion + events × intensity + direct → clamp 0..1 → cap.
     const ex = this.expression;
-    for (const name of new Set([...this.controlled, ...morphs.keys()])) {
-      this.controlled.add(name);
-      let v = clamp(morphs.get(name) ?? 0, 0, 1);
-      if (!ex.exempt.includes(name)) v *= ex.intensity;
-      const cap = ex.caps[name];
+    const caps = new Map<string, number>();
+    for (const [name, cap] of Object.entries(ex.caps)) {
+      for (const ch of this.channels(name)) caps.set(ch, Math.min(cap, caps.get(ch) ?? Infinity));
+    }
+    const exempt = new Set(ex.exempt.flatMap((n) => this.channels(n)));
+    const out: Record<string, number> = {};
+    for (const ch of new Set([...this.controlled, ...emotion.keys(), ...events.keys(), ...direct.keys()])) {
+      this.controlled.add(ch);
+      const ev = (events.get(ch) ?? 0) * (exempt.has(ch) ? 1 : ex.intensity);
+      let v = clamp((emotion.get(ch) ?? 0) + ev + (direct.get(ch) ?? 0), 0, 1);
+      const cap = caps.get(ch);
       if (cap !== undefined) v = Math.min(v, cap);
-      this.engine.setTarget(name, v);
+      this.engine.setTarget(ch, v);
+      if (v > 0.005) out[ch] = v;
     }
 
-    // Head: goals limited and scaled; offsets from motions scaled too (breathing is tiny).
+    // Head: emotion pose (absolute) + event pose × headIntensity, limited; motions on top.
     if (this.rig) {
       const lim = HEAD_RIG.limits;
       const goal: HeadPose = {};
-      for (const k of POSE_KEYS) goal[k] = clamp(pose[k], -lim[k], lim[k]) * ex.headIntensity;
+      for (const key of POSE_KEYS) goal[key] = clamp(emoPose[key] + evPose[key] * ex.headIntensity, -lim[key], lim[key]);
       this.rig.setGoal(goal);
       const off: HeadPose = {};
-      for (const k of POSE_KEYS) off[k] = offset[k] * ex.headIntensity;
+      for (const key of POSE_KEYS) off[key] = offset[key] * ex.headIntensity;
       this.rig.setOffset(off);
     }
 
-    this.gaze = { x: clamp(gx, -1, 1), y: clamp(gy, -1, 1), weight: clamp(gw, 0, 1) };
+    // Gaze: weighted target; weights above 1 are normalised.
+    const norm = gw > 1 ? 1 / gw : 1;
+    this.gaze = { x: clamp(gx * norm, -1, 1), y: clamp(gy * norm, -1, 1), weight: clamp(gw, 0, 1) };
+
+    this.debug = { weights: this.weightRecord(), intensity: this.intensity.x, scale, top: this.top, morphs: out };
   }
 
-  private addMotion(offset: Required<HeadPose>, m: HeadMotion, a: number, t: number, length?: number): void {
+  private addMotion(offset: Pose, m: HeadMotion, a: number, t: number, length?: number): void {
     let env = a * Math.exp(-(m.decay ?? 0) * t);
     // Ease in/out so a timed motion does not start or stop with a jump.
     if (length !== undefined) env *= Math.min(1, t / 0.08) * Math.min(1, Math.max(0, (length - t) / 0.25));

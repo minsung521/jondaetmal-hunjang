@@ -1,9 +1,40 @@
 {
   "targets": {
-    "browOuterUpLeft": { "strength": 1.8, "radius": 1 },
-    "noseSneer": { "strength": 2.2, "radius": 1 },
-    "mouthSmile": { "strength": 2, "radius": 1 },
-    "mouthFrown": { "strength": 1.8, "radius": 1 },
-    "cheekSquint": { "strength": 1.3, "radius": 1 }
+    "browOuterUpLeft": {
+      "strength": 1.8,
+      "radius": 1
+    },
+    "browOuterUpRight": {
+      "strength": 1.8,
+      "radius": 1
+    },
+    "noseSneer": {
+      "strength": 2.2,
+      "radius": 1
+    },
+    "mouthSmileLeft": {
+      "strength": 2,
+      "radius": 1
+    },
+    "mouthSmileRight": {
+      "strength": 2,
+      "radius": 1
+    },
+    "mouthFrownLeft": {
+      "strength": 1.8,
+      "radius": 1
+    },
+    "mouthFrownRight": {
+      "strength": 1.8,
+      "radius": 1
+    },
+    "cheekSquint": {
+      "strength": 1.3,
+      "radius": 1
+    },
+    "mouthStretch": {
+      "strength": 1.6,
+      "radius": 1
+    }
   }
 }

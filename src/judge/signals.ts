@@ -1,14 +1,16 @@
-// Decision-model answers → ExpressionDirector signals. The face itself is chosen by
-// SIGNAL_RULES; this only turns probabilities into the signal values those rules read.
-//   politeness  = probability-weighted level of the 5-step score (0..4)
-//   confidence  = the politeness answer's confidence (not asked separately)
-//   banmal, wrongHonorific, apjonbeop, flattery, frivolous = P(yes) of each noul question
-import type { SignalName } from '../config';
+// Decision-model answers → ExpressionDirector signals. The face is then made by the director:
+// emotion layer (EMOTION_POSES blended by the emotion probabilities and intensity) plus the
+// lecture events (SIGNAL_RULES).
+//   neutral … contempt = the emotion choice's probability per option (0..1)
+//   intensity          = probability-weighted level of the 5-step intensity score (0..4)
+//   politeness         = probability-weighted level of the 5-step politeness score (0..4)
+//   banmal, wrongHonorific, apjonbeop = P(yes) of each noul question
+import { EMOTIONS, type SignalName } from '../config';
 import type { JudgeAnswer } from './types';
 
-export const NOUL_SIGNALS = ['banmal', 'wrongHonorific', 'apjonbeop', 'flattery', 'frivolous'] as const;
+export const NOUL_SIGNALS = ['banmal', 'wrongHonorific', 'apjonbeop'] as const;
 
-const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** Weighted mean of a score answer's level probabilities (falls back to its `score`). */
 export function weightedLevel(a: Extract<JudgeAnswer, { type: 'score' }>): number {
@@ -26,14 +28,26 @@ export function weightedLevel(a: Extract<JudgeAnswer, { type: 'score' }>): numbe
 
 export function answersToSignals(answers: Record<string, JudgeAnswer>): Partial<Record<SignalName, number>> {
   const out: Partial<Record<SignalName, number>> = {};
-  const p = answers.politeness;
-  if (p?.type === 'score') {
-    out.politeness = Math.min(4, Math.max(0, weightedLevel(p)));
-    out.confidence = clamp01(p.confidence);
+  const emotion = answers.emotion;
+  if (emotion?.type === 'choice') {
+    for (const e of EMOTIONS) out[e] = clamp(emotion.probabilities?.[e] ?? 0, 0, 1);
   }
+  const intensity = answers.intensity;
+  if (intensity?.type === 'score') out.intensity = clamp(weightedLevel(intensity), 0, 4);
+  const politeness = answers.politeness;
+  if (politeness?.type === 'score') out.politeness = clamp(weightedLevel(politeness), 0, 4);
   for (const name of NOUL_SIGNALS) {
     const a = answers[name];
-    if (a?.type === 'noul') out[name] = clamp01(a.noul);
+    if (a?.type === 'noul') out[name] = clamp(a.noul, 0, 1);
   }
   return out;
+}
+
+/** The most probable emotion of an answer set (null if there is no emotion answer). */
+export function topEmotion(answers: Record<string, JudgeAnswer>): (typeof EMOTIONS)[number] | null {
+  const a = answers.emotion;
+  if (a?.type !== 'choice') return null;
+  let best: (typeof EMOTIONS)[number] | null = null;
+  for (const e of EMOTIONS) if (best === null || (a.probabilities?.[e] ?? 0) > (a.probabilities?.[best] ?? 0)) best = e;
+  return best;
 }

@@ -1,9 +1,14 @@
-// Browser side of stage F: turns keystrokes into at most one judge request per pause.
+// Browser side of stage F: turns keystrokes into a steady stream of judgements while typing.
 //
-//   • every edit: typing = true, restart a JUDGE.debounceMs timer
-//   • timer fires: typing = false; under JUDGE.minChars → nothing sent (last signals stay)
-//   • same sentence as before → cached answer, no request
-//   • a new request aborts the previous one (AbortController); a late answer is dropped
+//   • every edit: typing = true
+//   • while typing: at most one judgement per JUDGE.throttleMs; a space or punctuation
+//     (JUDGE.immediateAfter) judges at once
+//   • typing stops: final judgement JUDGE.finalDelayMs after the last keystroke
+//   • under JUDGE.minChars nothing is sent; the same sentence again → cached answer
+//   • one request in flight at a time: a newer sentence waits and goes out the moment the
+//     current answer arrives (so reactions keep coming even when the model is slower than the
+//     throttle); the final judgement and an emptied box abort the request in flight, and an
+//     answer that arrives for an aborted request is dropped
 //   • any failure keeps the last signals; "daily allowance used up" also stops requests
 //     until 00:00 UTC (when Cloudflare resets it)
 //   • empty box → signals reset
@@ -58,6 +63,8 @@ export interface JudgeView {
   quotaUntil: number | null;
   requests: number;
   cacheHits: number;
+  /** A request is out right now. */
+  inFlight: boolean;
 }
 
 const QUOTA_KEY = 'hunjang.judgeQuotaUntil';
@@ -79,6 +86,7 @@ export class JudgeClient {
     quotaUntil: null,
     requests: 0,
     cacheHits: 0,
+    inFlight: false,
   };
 
   /** Face hooks (set by main.ts). */
@@ -87,8 +95,15 @@ export class JudgeClient {
   onEmpty: () => void = () => {};
 
   private listeners = new Set<(v: JudgeView) => void>();
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  private controller: AbortController | null = null;
+  private throttleTimer: ReturnType<typeof setTimeout> | undefined;
+  private finalTimer: ReturnType<typeof setTimeout> | undefined;
+  private latest = '';
+  private lastSendAt = -Infinity;
+  private inFlight: { id: number; text: string; controller: AbortController } | null = null;
+  /** Newest sentence waiting for the request in flight to finish. */
+  private pending: string | null = null;
+  /** The request in flight is also the final judgement (typing stopped on that sentence). */
+  private finalWanted = false;
   private seq = 0;
   private cache = new Map<string, JudgeOk>();
 
@@ -114,6 +129,7 @@ export class JudgeClient {
   }
 
   private emit(): void {
+    this.view.inFlight = this.inFlight !== null;
     for (const fn of this.listeners) fn(this.view);
   }
 
@@ -124,8 +140,11 @@ export class JudgeClient {
   /** Call on every edit of the message box. */
   input(raw: string): void {
     const text = raw.slice(0, JUDGE.maxChars);
-    clearTimeout(this.timer);
+    clearTimeout(this.finalTimer);
     if (text.trim() === '') {
+      clearTimeout(this.throttleTimer);
+      this.throttleTimer = undefined;
+      this.latest = '';
       this.cancel();
       this.onTyping(false);
       this.onEmpty();
@@ -133,21 +152,41 @@ export class JudgeClient {
       this.emit();
       return;
     }
+    this.latest = text;
     this.onTyping(true);
     this.view.phase = 'typing';
+    if (JUDGE.immediateAfter.includes(text.slice(-1))) {
+      // A word or a clause just ended: judge now.
+      clearTimeout(this.throttleTimer);
+      this.throttleTimer = undefined;
+      this.request(text, false);
+    } else if (this.throttleTimer === undefined) {
+      const wait = Math.max(0, this.lastSendAt + JUDGE.throttleMs - performance.now());
+      this.throttleTimer = setTimeout(() => {
+        this.throttleTimer = undefined;
+        if (this.latest) this.request(this.latest, false);
+      }, wait);
+    }
+    this.finalTimer = setTimeout(() => {
+      clearTimeout(this.throttleTimer);
+      this.throttleTimer = undefined;
+      this.onTyping(false);
+      this.request(this.latest, true);
+    }, JUDGE.finalDelayMs);
     this.emit();
-    this.timer = setTimeout(() => void this.fire(text), JUDGE.debounceMs);
   }
 
-  /** The box lost focus: stop the "looking at the message" pose (the pending judgement still runs). */
+  /** The box lost focus: stop the "looking at the message" pose (pending judgements still run). */
   blur(): void {
     this.onTyping(false);
   }
 
+  /** Abort the request in flight and forget the waiting one; its answer will be dropped. */
   private cancel(): void {
     this.seq++;
-    this.controller?.abort(new DOMException('superseded', 'AbortError'));
-    this.controller = null;
+    this.pending = null;
+    this.inFlight?.controller.abort(new DOMException('superseded', 'AbortError'));
+    this.inFlight = null;
   }
 
   private markQuota(): void {
@@ -160,13 +199,20 @@ export class JudgeClient {
     }
   }
 
-  private async fire(raw: string): Promise<void> {
-    this.onTyping(false);
+  private apply(text: string, result: JudgeOk, fromCache: boolean): void {
+    Object.assign(this.view, { result, resultText: text, fromCache, error: null });
+    if (this.view.phase !== 'typing') this.view.phase = 'done';
+    this.onResult(result);
+  }
+
+  /** Judge `raw` now if possible; final = typing has stopped (may abort a stale request). */
+  private request(raw: string, final: boolean): void {
     const text = raw.trim();
-    this.view.text = text;
     if (text.length < JUDGE.minChars) {
-      this.view.phase = 'skipped';
-      this.emit();
+      if (final) {
+        this.view.phase = 'skipped';
+        this.emit();
+      }
       return;
     }
     const hit = this.cache.get(text);
@@ -174,46 +220,73 @@ export class JudgeClient {
       this.cache.delete(text); // re-insert = most recently used
       this.cache.set(text, hit);
       this.view.cacheHits++;
-      Object.assign(this.view, { phase: 'done', result: hit, resultText: text, fromCache: true, error: null, rttMs: 0 });
-      this.onResult(hit);
+      if (final) this.view.phase = 'done';
+      this.view.rttMs = 0;
+      this.apply(text, hit, true);
       this.emit();
       return;
     }
     if (this.quotaActive) {
       Object.assign(this.view, {
-        phase: 'error',
+        phase: final ? 'error' : this.view.phase,
         error: { ok: false, error: 'quota', message: '오늘 무료 한도를 이미 다 써서 보내지 않았어요.', retries: 0 },
       });
       this.emit();
       return;
     }
+    if (this.inFlight) {
+      if (this.inFlight.text === text) {
+        if (final) this.finalWanted = true; // already asking exactly this
+        return;
+      }
+      if (!final) {
+        this.pending = text; // goes out when the current answer arrives
+        return;
+      }
+      this.cancel(); // typing stopped: the request in flight is stale
+    }
+    void this.send(text, final);
+  }
 
-    this.cancel();
-    const id = this.seq;
+  private async send(text: string, finalAtSend: boolean): Promise<void> {
+    this.finalWanted = finalAtSend;
+    const id = ++this.seq;
     const controller = new AbortController();
-    this.controller = controller;
-    this.view.phase = 'waiting';
+    this.inFlight = { id, text, controller };
+    this.pending = null;
+    this.lastSendAt = performance.now();
+    this.view.text = text;
+    if (finalAtSend) this.view.phase = 'waiting';
     this.view.requests++;
     this.emit();
 
-    const { result, rttMs } = await this.send(text, controller);
-    if (id !== this.seq || !result) return; // superseded (aborted) or a late answer: drop it
-    this.controller = null;
+    const { result, rttMs } = await this.send1(text, controller);
+    if (id !== this.seq || !result) return; // aborted / superseded: drop the late answer
+    const final = this.finalWanted;
+    this.finalWanted = false;
+    this.inFlight = null;
     this.view.rttMs = rttMs;
     if (result.ok) {
       this.cache.set(text, result);
       if (this.cache.size > JUDGE.cacheSize) this.cache.delete(this.cache.keys().next().value!);
-      Object.assign(this.view, { phase: 'done', result, resultText: text, fromCache: false, error: null });
-      this.onResult(result);
+      if (final) this.view.phase = 'done';
+      this.apply(text, result, false);
     } else {
-      if (result.error === 'quota') this.markQuota();
-      Object.assign(this.view, { phase: 'error', error: result });
+      if (result.error === 'quota') {
+        this.markQuota();
+        this.pending = null;
+      }
+      Object.assign(this.view, { phase: final || this.view.phase !== 'typing' ? 'error' : 'typing', error: result });
     }
     this.emit();
+    // A newer sentence came in meanwhile: ask about it now.
+    const next = this.pending;
+    this.pending = null;
+    if (next && next !== text) this.request(next, false);
   }
 
   /** One request with the client timeout; null result = aborted by us. */
-  private async send(text: string, controller: AbortController): Promise<{ result: JudgeResult | null; rttMs: number }> {
+  private async send1(text: string, controller: AbortController): Promise<{ result: JudgeResult | null; rttMs: number }> {
     const started = performance.now();
     const timeout = setTimeout(
       () => controller.abort(new DOMException('timeout', 'TimeoutError')),
@@ -239,7 +312,7 @@ export class JudgeClient {
   async judgeOnce(text: string, stop?: AbortSignal): Promise<{ result: JudgeResult; rttMs: number }> {
     const controller = new AbortController();
     stop?.addEventListener('abort', () => controller.abort(new DOMException('stopped', 'AbortError')));
-    const { result, rttMs } = await this.send(text, controller);
+    const { result, rttMs } = await this.send1(text, controller);
     const r: JudgeResult = result ?? { ok: false, error: 'network', message: '중지됨', retries: 0 };
     if (!r.ok && r.error === 'quota') {
       this.markQuota();

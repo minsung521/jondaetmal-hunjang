@@ -24,28 +24,38 @@ function fail(error: JudgeFail['error'], message: string, status: number, retrie
 
 // Vercel Functions (Node.js runtime) Web handler: a default export with `fetch`.
 export default {
-  fetch(request: Request): Promise<Response> {
-    if (request.method !== 'POST') {
-      return Promise.resolve(fail('bad_request', 'POST만 받아요.', 405));
+  async fetch(request: Request): Promise<Response> {
+    if (request.method === 'GET') return probe(request);
+    if (request.method !== 'POST') return fail('bad_request', 'POST만 받아요.', 405);
+    // Only this site's own page may spend the daily allowance.
+    const origin = request.headers.get('origin');
+    if (origin && new URL(origin).host !== new URL(request.url).host) {
+      return fail('bad_request', '다른 사이트에서 온 요청이에요.', 403);
     }
-    return judge(request);
+    let text: unknown;
+    try {
+      text = ((await request.json()) as { text?: unknown }).text;
+    } catch {
+      return fail('bad_request', 'JSON 본문 { "text": "…" }이 필요해요.', 400);
+    }
+    if (typeof text !== 'string') return fail('bad_request', 'text는 문자열이어야 해요.', 400);
+    return judge(text, request.signal);
   },
 };
 
-async function judge(request: Request): Promise<Response> {
-  // Only this site's own page may spend the daily allowance.
-  const origin = request.headers.get('origin');
-  if (origin && new URL(origin).host !== new URL(request.url).host) {
-    return fail('bad_request', '다른 사이트에서 온 요청이에요.', 403);
+/**
+ * GET /api/judge?probe=<key>: judges one of the fixed JUDGE.probes sentences, to measure the
+ * input tokens of a real call. Preview deployments only, fixed text only.
+ */
+function probe(request: Request): Promise<Response> {
+  const key = new URL(request.url).searchParams.get('probe');
+  if (process.env.VERCEL_ENV === 'production' || !key || !(key in JUDGE.probes)) {
+    return Promise.resolve(fail('bad_request', 'POST만 받아요.', 405));
   }
+  return judge(JUDGE.probes[key], request.signal);
+}
 
-  let text: unknown;
-  try {
-    text = ((await request.json()) as { text?: unknown }).text;
-  } catch {
-    return fail('bad_request', 'JSON 본문 { "text": "…" }이 필요해요.', 400);
-  }
-  if (typeof text !== 'string') return fail('bad_request', 'text는 문자열이어야 해요.', 400);
+async function judge(text: string, signal: AbortSignal): Promise<Response> {
   const message = text.trim();
   if (message.length < JUDGE.minChars) return fail('bad_request', `${JUDGE.minChars}자 이상이어야 해요.`, 400);
   if (message.length > JUDGE.maxChars) return fail('bad_request', `${JUDGE.maxChars}자까지만 받아요.`, 400);
@@ -55,7 +65,7 @@ async function judge(request: Request): Promise<Response> {
   let retries = 0;
   for (;;) {
     try {
-      const out = await runDecision(JUDGE.model, input, request.signal);
+      const out = await runDecision(JUDGE.model, input, signal);
       return reply({ ok: true, ...out, upstreamMs: Date.now() - started, retries });
     } catch (err) {
       if (!(err instanceof DecisionError)) return fail('upstream', String(err), 500, retries);

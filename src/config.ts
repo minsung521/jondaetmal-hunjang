@@ -79,8 +79,11 @@ export const DECODERS = {
 };
 
 export const ENGINE = {
-  /** Natural frequency of the spring (rad/s). Higher = snappier. */
-  springOmega: 14,
+  /**
+   * Natural frequency of the spring (rad/s). Higher = snappier. Fast since stage F: the
+   * emotion timing is done on the emotion weights (EMOTION_BLEND), the channels just follow.
+   */
+  springOmega: 30,
   /**
    * Damping ratio ζ. 1 = critically damped (no overshoot). Below 1 the weight passes the
    * goal slightly and swings back (0.5 ≈ 16% overshoot). Above 1 approaches more slowly.
@@ -426,6 +429,33 @@ export interface MorphDefs {
   beard: { layerDepth: number; seedRadius: number };
 }
 
+/** The same handles on the character's right side (landmark _L↔_R, x of offset and move negated). */
+function rightSide(handles: MorphHandle[]): MorphHandle[] {
+  const flip = (n: string) => (n.endsWith('_L') ? `${n.slice(0, -2)}_R` : n);
+  return handles.map((h) => ({
+    ...h,
+    at: Array.isArray(h.at) ? h.at.map(flip) : flip(h.at),
+    offset: h.offset && [-h.offset[0], h.offset[1], h.offset[2]],
+    move: [-h.move[0], h.move[1], h.move[2]],
+  }));
+}
+
+// One-sided targets are written for the character's left; the right is the mirror image.
+// Handles on the centre line (chin) carry half the movement on each side, so both sides at
+// full weight equal the old symmetric target.
+const BROW_OUTER_UP_L: MorphHandle[] = [
+  { at: 'browOuter_L', radius: 0.45, shape: [1.2, 0.8, 1], move: [0, 0.13, 0] },
+  { at: 'browInner_L', radius: 0.35, move: [0, 0.03, 0] },
+];
+const MOUTH_SMILE_L: MorphHandle[] = [
+  { at: 'mouthCorner_L', radius: 0.45, move: [0.05, 0.09, -0.04] },
+  { at: 'cheek_L', radius: 0.45, move: [0.01, 0.05, 0.03] },
+];
+const MOUTH_FROWN_L: MorphHandle[] = [
+  { at: 'mouthCorner_L', radius: 0.4, move: [0.01, -0.1, -0.01] },
+  { at: 'chin', radius: 0.45, shape: [1.5, 1, 1], move: [0, 0.015, 0.01] },
+];
+
 export const MORPHS: MorphDefs = {
   targets: {
     browDown: {
@@ -445,14 +475,8 @@ export const MORPHS: MorphDefs = {
         { at: ['browInner_L', 'browInner_R'], offset: [0, 0.25, 0], radius: 0.5, move: [0, 0.04, 0] },
       ],
     },
-    browOuterUpLeft: {
-      strength: 1,
-      radius: 1,
-      handles: [
-        { at: 'browOuter_L', radius: 0.45, shape: [1.2, 0.8, 1], move: [0, 0.13, 0] },
-        { at: 'browInner_L', radius: 0.35, move: [0, 0.03, 0] },
-      ],
-    },
+    browOuterUpLeft: { strength: 1, radius: 1, handles: BROW_OUTER_UP_L },
+    browOuterUpRight: { strength: 1, radius: 1, handles: rightSide(BROW_OUTER_UP_L) },
     // Eye targets: the eyelid shells do the main work; these are the skin helpers around them.
     eyeWide: {
       strength: 1,
@@ -478,20 +502,20 @@ export const MORPHS: MorphDefs = {
         { at: 'browInner_L', mirror: true, radius: 0.35, move: [0, -0.02, 0] },
       ],
     },
-    mouthFrown: {
+    // Split left/right so contempt can lift one corner; "mouthSmile" / "mouthFrown" still
+    // drive both sides (engine alias).
+    mouthFrownLeft: { strength: 1, radius: 1, handles: MOUTH_FROWN_L },
+    mouthFrownRight: { strength: 1, radius: 1, handles: rightSide(MOUTH_FROWN_L) },
+    mouthSmileLeft: { strength: 1, radius: 1, handles: MOUTH_SMILE_L },
+    mouthSmileRight: { strength: 1, radius: 1, handles: rightSide(MOUTH_SMILE_L) },
+    mouthStretch: {
+      // Grimace (bewildered / disgusted): corners pulled out, back and a little down,
+      // lower lip drawn down.
       strength: 1,
       radius: 1,
       handles: [
-        { at: 'mouthCorner_L', mirror: true, radius: 0.4, move: [0.01, -0.1, -0.01] },
-        { at: 'chin', radius: 0.45, shape: [1.5, 1, 1], move: [0, 0.03, 0.02] },
-      ],
-    },
-    mouthSmile: {
-      strength: 1,
-      radius: 1,
-      handles: [
-        { at: 'mouthCorner_L', mirror: true, radius: 0.45, move: [0.05, 0.09, -0.04] },
-        { at: 'cheek_L', mirror: true, radius: 0.45, move: [0.01, 0.05, 0.03] },
+        { at: 'mouthCorner_L', mirror: true, radius: 0.4, move: [0.045, -0.03, -0.03] },
+        { at: 'lowerLip', lip: 'lower', radius: 0.35, shape: [2.2, 0.8, 1], move: [0, -0.015, 0] },
       ],
     },
     // Stage E "pleased" helpers.
@@ -559,12 +583,16 @@ export const CORE_EXPRESSIONS = [
   'browDown',
   'browInnerUp',
   'browOuterUpLeft',
+  'browOuterUpRight',
   'eyeWide',
   'eyeSquint',
   'eyeBlink',
   'jawOpen',
-  'mouthFrown',
-  'mouthSmile',
+  'mouthFrownLeft',
+  'mouthFrownRight',
+  'mouthSmileLeft',
+  'mouthSmileRight',
+  'mouthStretch',
   'mouthPress',
   'noseSneer',
   'cheekSquint',
@@ -583,14 +611,15 @@ export const CORE_EXPRESSIONS = [
 
 export const EXPRESSION_DEFAULTS: ModelExpression = { intensity: 1, headIntensity: 1, caps: {}, exempt: ['eyeBlink'] };
 
-export type SignalName =
-  | 'politeness'
-  | 'confidence'
-  | 'banmal'
-  | 'frivolous'
-  | 'flattery'
-  | 'wrongHonorific'
-  | 'apjonbeop';
+/** The decision model's emotion choice: what a strict old 훈장님 would feel reading the message. */
+export const EMOTIONS = ['neutral', 'happy', 'sad', 'angry', 'surprised', 'fear', 'disgust', 'contempt'] as const;
+export type Emotion = (typeof EMOTIONS)[number];
+
+/**
+ * Director inputs. Emotions are the choice probabilities (0..1), intensity the 0..4 score;
+ * politeness (0..4) and the three honorific checks (0..1) come from the other questions.
+ */
+export type SignalName = Emotion | 'intensity' | 'politeness' | 'banmal' | 'apjonbeop' | 'wrongHonorific';
 
 export interface HeadPose {
   pitch?: number;
@@ -636,58 +665,143 @@ export interface SignalRule {
 
 /** Neutral values (what the signal panel resets to). */
 export const SIGNAL_DEFAULTS: Record<SignalName, number> = {
+  neutral: 1,
+  happy: 0,
+  sad: 0,
+  angry: 0,
+  surprised: 0,
+  fear: 0,
+  disgust: 0,
+  contempt: 0,
+  intensity: 0,
   politeness: 2,
-  confidence: 1,
   banmal: 0,
-  frivolous: 0,
-  flattery: 0,
-  wrongHonorific: 0,
   apjonbeop: 0,
+  wrongHonorific: 0,
 };
 
 export const SIGNAL_RANGES: Record<SignalName, [number, number]> = {
+  neutral: [0, 1],
+  happy: [0, 1],
+  sad: [0, 1],
+  angry: [0, 1],
+  surprised: [0, 1],
+  fear: [0, 1],
+  disgust: [0, 1],
+  contempt: [0, 1],
+  intensity: [0, 4],
   politeness: [0, 4],
-  confidence: [0, 1],
   banmal: [0, 1],
-  frivolous: [0, 1],
-  flattery: [0, 1],
-  wrongHonorific: [0, 1],
   apjonbeop: [0, 1],
+  wrongHonorific: [0, 1],
 };
 
-const ANGER: Reaction = {
-  morphs: { browDown: 0.9, noseSneer: 0.5, mouthFrown: 0.7 },
-  head: { pitch: 8 },
-  // Head lowered, eyes rolled up at you (치켜뜸).
-  gaze: { y: 0.55 },
+// ── Emotion layer: the base face ─────────────────────────────────────────────────────────
+// face = Σ_e w_e × EMOTION_POSES[e] × f(intensity), with w_e = p_e^γ / Σ p^γ (smoothed per
+// emotion). The poses are absolute values tuned on the realistic face: the model's
+// expression.intensity / headIntensity do NOT apply here (caps still do, against the uncanny).
+
+/** 훈장님's face for each emotion at full intensity. neutral = the stern rest face. */
+export const EMOTION_POSES: Record<Emotion, Reaction> = {
+  neutral: {},
+  // 흐뭇: closed-mouth smile, half-moon eyes, cheeks up, frown eased, head tilted.
+  happy: {
+    morphs: { mouthSmile: 0.55, mouthClose: 1, cheekSquint: 0.45, eyeSmile: 0.35, browRelax: 0.55 },
+    head: { roll: 3 },
+  },
+  // 서운함: inner brows up, corners down, lids a little low, eyes and head down.
+  sad: {
+    morphs: { browInnerUp: 0.8, mouthFrown: 0.55, mouthPress: 0.3, eyeBlink: 0.25, browRelax: 0.3 },
+    head: { pitch: 6, roll: -4 },
+    gaze: { y: -0.4 },
+  },
+  // 노여움: brows down, sneer, frown, lips pressed, head lowered and eyes rolled up (치켜뜸).
+  angry: {
+    morphs: { browDown: 0.85, noseSneer: 0.5, mouthFrown: 0.6, mouthPress: 0.4, eyeSquint: 0.3 },
+    head: { pitch: 7, forward: 0.06 },
+    gaze: { y: 0.5 },
+  },
+  // 놀람: eyes wide, brows up, jaw dropped, head back.
+  surprised: {
+    morphs: { eyeWide: 0.75, browInnerUp: 0.6, browOuterUpLeft: 0.55, browOuterUpRight: 0.55, jawOpen: 0.35 },
+    head: { pitch: -6, forward: -0.12 },
+  },
+  // 당혹: worried brows, eyes a little wide, grimace with the lips kept shut, pulling back,
+  // glancing away.
+  fear: {
+    morphs: { browInnerUp: 0.85, eyeWide: 0.55, mouthStretch: 0.7, mouthClose: 0.7, browDown: 0.15 },
+    head: { forward: -0.15, yaw: -6, pitch: 3 },
+    gaze: { x: 0.4, y: -0.1 },
+  },
+  // 질색: sneer, squint, grimace, head turned away.
+  disgust: {
+    morphs: {
+      noseSneer: 0.7,
+      browDown: 0.5,
+      mouthFrown: 0.4,
+      mouthStretch: 0.45,
+      mouthClose: 0.7,
+      eyeSquint: 0.45,
+      cheekSquint: 0.3,
+    },
+    head: { yaw: 9, roll: -5, forward: -0.12, pitch: -3 },
+    gaze: { x: -0.35 },
+  },
+  // 경멸 (혀를 차는 얼굴): one corner up, lips pressed for the "쯧", narrowed eyes, one brow up,
+  // chin up looking down the nose.
+  contempt: {
+    morphs: {
+      mouthSmileLeft: 0.8,
+      mouthFrownRight: 0.2,
+      mouthPress: 0.35,
+      eyeSquint: 0.4,
+      browOuterUpRight: 0.45,
+      browDown: 0.2,
+    },
+    head: { pitch: -5, roll: 5, yaw: -5 },
+    gaze: { y: -0.2 },
+  },
 };
+
+export const EMOTION_BLEND = {
+  /** Sharpening of the probability distribution (p^γ, renormalised) so a flat one doesn't mush. */
+  gamma: 1.5,
+  /** Pose scale f(intensity): fMin at intensity 0, fMax at 4 (linear). */
+  fMin: 0.25,
+  fMax: 1,
+  /** Seconds for an emotion's weight to settle (critically damped, ≈ 4.7/ω). */
+  settle: 0.4,
+  /** …per-emotion exceptions (surprise is quick). */
+  settleFor: { surprised: 0.15 } as Partial<Record<Emotion, number>>,
+  /** Seconds for the intensity to settle. */
+  intensitySettle: 0.4,
+};
+
+/** The instant the top emotion changes: a 0.15 s pop (brows flick up, eyes widen). */
+export const EMOTION_POP = {
+  duration: 0.15,
+  /** Only when the new top emotion has at least this probability. */
+  minProbability: 0.3,
+  morphs: { browInnerUp: 0.25, browOuterUpLeft: 0.2, browOuterUpRight: 0.2, eyeWide: 0.35 },
+};
+
+/** Always-on tiny movement so the face never freezes (smooth noise, amplitude per channel). */
+export const IDLE_NOISE = {
+  /** Morph weight amplitude (added on top, 0..amplitude). */
+  morphs: { browInnerUp: 0.03, browDown: 0.025, mouthSmileLeft: 0.02, mouthSmileRight: 0.02, mouthPress: 0.02 },
+  /** Degrees. */
+  head: { pitch: 0.8, yaw: 1.2, roll: 0.7 },
+  /** Base speed (Hz); each channel mixes three slower/faster sines around it. */
+  speed: 0.3,
+};
+
+// ── Lecture layer: events on top of the emotion face ─────────────────────────────────────
+// Short sequences triggered when a check crosses 0.5 (released below the `release` level);
+// they add to the emotion face, scaled by the model's expression.intensity / headIntensity.
 
 export const SIGNAL_RULES: SignalRule[] = [
   {
-    label: '공손함 높음: 흐뭇 (다문 입 미소, 반달눈, 볼 올림, 미간 풀림, 기울임)',
-    signal: 'politeness',
-    from: 2.5,
-    to: 4,
-    reaction: {
-      morphs: { mouthSmile: 0.7, mouthClose: 1, cheekSquint: 0.6, eyeSmile: 0.45, browRelax: 0.7 },
-      head: { roll: 4 },
-    },
-    // Two slow nods when it comes on, then still.
-    sequence: {
-      trigger: 0.5,
-      release: 0.3,
-      phases: [{ duration: 3, motion: { kind: 'nod', amplitude: 4, frequency: 0.67 } }, {}],
-    },
-  },
-  {
-    label: '공손함 낮음: 찌푸림, 고개 숙이고 치켜뜸',
-    signal: 'politeness',
-    from: 1.5,
-    to: 0,
-    reaction: ANGER,
-  },
-  {
-    label: '반말: 경악 0.4초 → 노기',
+    label: '반말: 경악 0.4초 → 노기 2초',
     signal: 'banmal',
     from: 0,
     to: 1,
@@ -700,30 +814,14 @@ export const SIGNAL_RULES: SignalRule[] = [
           morphs: { eyeWide: 1, browInnerUp: 0.8, jawOpen: 0.4 },
           head: { pitch: -8, forward: -0.12 },
         },
-        { ...ANGER, morphs: { ...ANGER.morphs, eyeSquint: 0.2 }, head: { pitch: 6 } },
+        {
+          duration: 2,
+          morphs: { browDown: 0.9, noseSneer: 0.5, mouthFrown: 0.7, eyeSquint: 0.2 },
+          head: { pitch: 6 },
+          gaze: { y: 0.55 },
+        },
       ],
     },
-  },
-  {
-    label: '경박함: 한쪽 눈썹, 고개 살짝 기울임',
-    signal: 'frivolous',
-    from: 0,
-    to: 1,
-    reaction: { morphs: { browOuterUpLeft: 1 }, head: { roll: 6 } },
-  },
-  {
-    label: '아첨: 눈 가늘게, 고개 빼고 곁눈질',
-    signal: 'flattery',
-    from: 0,
-    to: 1,
-    reaction: { morphs: { eyeSquint: 0.6 }, head: { forward: -0.15, pitch: -3, yaw: -5 }, gaze: { x: 0.75 } },
-  },
-  {
-    label: '잘못된 높임: 의아한 눈썹, 고개 10° 기울임',
-    signal: 'wrongHonorific',
-    from: 0,
-    to: 1,
-    reaction: { morphs: { browInnerUp: 0.5 }, head: { roll: 10 } },
   },
   {
     label: '압존법: 헛기침(눈 감기) → 고개 가로젓기',
@@ -740,33 +838,43 @@ export const SIGNAL_RULES: SignalRule[] = [
           morphs: { browDown: 0.3, mouthPress: 0.3 },
           motion: { kind: 'shake', amplitude: 10, frequency: 2.2, decay: 1.2 },
         },
-        { morphs: { browDown: 0.3, mouthPress: 0.2 } },
+        { duration: 1.2, morphs: { browDown: 0.3, mouthPress: 0.2 } },
       ],
     },
   },
   {
-    label: '확신 낮음: 눈 가늘게, 고개 앞으로',
-    signal: 'confidence',
-    from: 0.5,
-    to: 0,
-    reaction: { morphs: { eyeSquint: 0.6 }, head: { forward: 0.12, pitch: 2 } },
+    label: '사물 존대: 갸웃 (의아한 눈썹, 고개 10°)',
+    signal: 'wrongHonorific',
+    from: 0,
+    to: 1,
+    sequence: {
+      trigger: 0.5,
+      release: 0.2,
+      phases: [{ duration: 1.8, morphs: { browInnerUp: 0.5 }, head: { roll: 10 } }],
+    },
+  },
+  {
+    label: '흐뭇: happy가 처음 0.5를 넘을 때 끄덕임 두 번',
+    signal: 'happy',
+    from: 0,
+    to: 1,
+    sequence: {
+      trigger: 0.5,
+      release: 0.3,
+      phases: [{ duration: 3, motion: { kind: 'nod', amplitude: 4, frequency: 0.67 } }],
+    },
   },
 ];
 
 /**
- * Per-channel springs set once by the director. The pleased smile fills in over ≈0.5 s
- * (critically damped settles in ≈4.7/ω); the lip seal is a little quicker so the gap never flashes.
+ * Per-channel engine springs set once by the director. The emotion timing lives in the
+ * director (EMOTION_BLEND.settle*), so the morph channels themselves follow quickly
+ * (ENGINE.springOmega); only exceptions go here.
  */
-export const CHANNEL_SPRINGS: Record<string, { omega?: number; dampingRatio?: number }> = {
-  mouthSmile: { omega: 9.5 },
-  cheekSquint: { omega: 9.5 },
-  eyeSmile: { omega: 9.5 },
-  browRelax: { omega: 9.5 },
-  mouthClose: { omega: 12 },
-};
+export const CHANNEL_SPRINGS: Record<string, { omega?: number; dampingRatio?: number }> = {};
 
-/** While the user is typing (before a judgement arrives): eyes drop to the message. */
-export const TYPING: Reaction = { gaze: { y: -0.6 } };
+/** While the user is typing: eyes drift down to the message, only partly so the face still reads. */
+export const TYPING: Reaction & { weight: number } = { gaze: { y: -0.6 }, weight: 0.3 };
 
 export const IDLE = {
   breathing: { period: 4.2, pitch: 0.6, forward: 0.008 },
@@ -791,8 +899,9 @@ export const HEAD_RIG = {
 };
 
 // ── Stage F: sentence judgement (decision model on Cloudflare Workers AI) ──────────────────
-// The model only judges the sentence; which face to make stays with SIGNAL_RULES above.
-// Question ids are the signal names they feed (see src/judge/signals.ts).
+// The model only judges the sentence: an emotion distribution + intensity for the base face
+// (EMOTION_POSES), politeness, and three honorific checks for the lecture events (SIGNAL_RULES).
+// See src/judge/signals.ts for how answers become signals.
 
 export type JudgeQuestion =
   | { type: 'noul'; instructions: string; criteria?: { true: string; false: string } }
@@ -809,8 +918,12 @@ export const JUDGE = {
   model: '@cf/cloudflare/clef-flash',
   /** Neurons per million input tokens of that model (output is free), for the eval read-out. */
   neuronsPerMInputTokens: 3455,
-  /** Ask this long after typing stops (ms). */
-  debounceMs: 700,
+  /** While typing: at most one judgement per this many ms (throttle). */
+  throttleMs: 350,
+  /** Typing a space or one of these judges at once (still one request in flight at a time). */
+  immediateAfter: ' .,!?~…\n',
+  /** After typing stops: the final judgement this long after the last keystroke (ms). */
+  finalDelayMs: 250,
   /** Shorter messages are not sent. */
   minChars: 2,
   /** The input box takes at most this many characters (the server enforces it too). */
@@ -823,6 +936,18 @@ export const JUDGE = {
   cacheSize: 200,
   /** Pause between evaluation-set requests (ms), to stay clear of rate limits. */
   evalPauseMs: 300,
+  /**
+   * Fixed sentences for GET /api/judge?probe=<key> (preview deployments only): one real call
+   * each, to read the input-token count per call without the page. Not used by the app.
+   */
+  probes: {
+    short: '훈장님, 안녕하세요.',
+    ban: '나 사실 너에게 할말이 있어. 넌 참 좋은 친구가 별로 없지? 그렇다면 내가 너의 친구가 되진 않을거야. 바붕~',
+    jon:
+      '훈장님, 사실 드릴 말씀이 있습니다. 훈장님께서는 좋은 벗이 별로 없으시지요? ' +
+      '그렇다면 제가 훈장님의 벗이 되지는 않겠습니다. 송구합니다.',
+    max: '가'.repeat(300),
+  } as Record<string, string>,
   /** What the model is told about the situation; the typed message goes in `message`. */
   situation:
     '학생이 서당 훈장님께 채팅으로 보내는 메시지입니다. 훈장님은 나이가 아주 많은 어른이고, ' +
@@ -863,17 +988,28 @@ export const JUDGE = {
         false: '그런 윗사람이 나오지 않거나 높이지 않았다',
       },
     },
-    flattery: {
-      type: 'noul',
+    emotion: {
+      type: 'choice',
       instructions:
-        '`message`가 훈장님을 지나치게 치켜세우는 아첨·아부인가요? 담백한 감사나 인사는 아니오입니다.',
-      criteria: { true: '과장된 칭찬으로 비위를 맞춘다', false: '칭찬이 없거나 담백한 감사·인사다' },
+        '이 메시지를 받은 엄한 서당 훈장님(예의를 아주 중시하는 노인)이 느낄 감정은 무엇인가요? ' +
+        '존댓말이 무례하거나(반말, "너", 명령, 비꼬기) 버릇이 없으면 angry나 contempt 쪽으로, ' +
+        '경박하거나 상스러우면 contempt나 disgust 쪽으로, 공손하고 따뜻하면 happy 쪽으로 판단하세요. ' +
+        '말투뿐 아니라 내용(정을 끊는 말, 놀랄 소식, 난처한 부탁)도 함께 보세요.',
+      criteria: {
+        neutral: '담담함: 특별한 감정이 들지 않는 평범한 인사·질문·전달',
+        happy: '흐뭇함: 공손하고 예의 바르거나 따뜻하고 기특한 말',
+        sad: '서운함: 정을 끊거나 섭섭하게 하는 말, 외로움을 건드리는 말',
+        angry: '노여움: 반말·명령·무례·모욕처럼 어른을 업신여기는 말',
+        surprised: '놀람: 뜻밖의 소식이나 엉뚱한 말',
+        fear: '당혹: 난처하거나 어찌할 바 모르게 만드는 말, 걱정스러운 소식',
+        disgust: '질색: 불쾌하거나 상스러운 말, 지저분한 이야기',
+        contempt: '경멸: 경박한 장난·비아냥·아첨처럼 한심해서 혀를 차게 되는 말',
+      },
     },
-    frivolous: {
-      type: 'noul',
-      instructions:
-        '`message`가 어른께 하기에 경박한가요? ("ㅋㅋ", "ㅎㅎ", "킹받네", "개웃겨", "짱", "~용", 이모티콘 같은 장난스러운 인터넷 말투)',
-      criteria: { true: '가볍고 장난스러운 말투다', false: '진지하고 차분한 말투다' },
+    intensity: {
+      type: 'score',
+      instructions: '훈장님이 느끼는 그 감정은 얼마나 강한가요?',
+      criteria: ['거의 없음', '약함', '분명함', '강함', '압도적'],
     },
   } satisfies Record<string, JudgeQuestion>,
 };
