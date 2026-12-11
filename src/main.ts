@@ -5,7 +5,9 @@
 //   ?landmarks                                landmark picking tool
 //   ?mock[=429|quota|error]                   fake judge answers (no /api/judge call)
 //   ?demo=ban|jon                             types a reference sentence (implies ?mock)
-//   ?script=1A|1B|2A|2B|2C[&mock][&timing]    recording mode: tap to type a script (real model)
+//   ?script=1A|1B|2A|2B|2C[&mock][&timing]    recording mode: tap to type a script (real model;
+//                                             &mock = fixed keyframes, answer 0.15 s after each
+//                                             pause; &gauge=0 hides the live analysis gauge)
 import * as THREE from 'three';
 import {
   DEFAULT_MODEL,
@@ -16,6 +18,7 @@ import {
   MODELS,
   MORPHS,
   EXPRESSION_DEFAULTS,
+  SCRIPT,
   SCRIPTS,
   type FacePartsParams,
   type ModelExpression,
@@ -43,6 +46,7 @@ import { createJudgeDebug } from './judge/judgeDebug';
 import { setMockLatency, type MockMode } from './judge/mock';
 import { DEMOS, playDemo } from './judge/demo';
 import { startScriptMode } from './script/scriptMode';
+import { AnalysisGauge } from './script/gauge';
 import { createMessageInput } from './ui/messageInput';
 
 const params = new URLSearchParams(location.search);
@@ -56,8 +60,9 @@ const demo = DEMOS[params.get('demo') ?? ''] ?? null;
 const mockParam = params.get('mock');
 const mockMode: MockMode | null =
   mockParam === null ? (demo ? 'ok' : null) : (['429', 'quota', 'error'] as const).find((m) => m === mockParam) ?? 'ok';
-const mockLatency = Number(params.get('lat'));
-if (mockMode && params.has('lat') && Number.isFinite(mockLatency)) setMockLatency(Math.max(0, mockLatency));
+// &lat=<ms> fixes the fake latency; script takes default to SCRIPT.mockLatencyMs.
+const mockLatency = params.has('lat') ? Number(params.get('lat')) : scriptId ? SCRIPT.mockLatencyMs : NaN;
+if (mockMode && Number.isFinite(mockLatency)) setMockLatency(Math.max(0, mockLatency));
 if (debug) document.body.classList.add('debug');
 
 const hud = document.getElementById('hud')!;
@@ -88,6 +93,7 @@ let panel: DebugPanel | null = null;
 let parts: FaceParts | null = null;
 let rig: HeadRig | null = null;
 let director: ExpressionDirector | null = null;
+let gauge: AnalysisGauge | null = null;
 
 // Gaze: follow the pointer unless the debug panel switches to manual sliders.
 const gaze: GazeControl = { followPointer: GAZE.followPointer, x: 0, y: 0 };
@@ -170,11 +176,14 @@ loadModel(model.url, stage.renderer)
     const gate = new SignalGate();
     judge.onResult = (result, info) => {
       const atEnd = info.final || endsSentence(info.text);
-      d.setSignals(pullTowardSurprise(gate.apply(answersToSignals(result.answers), atEnd)));
+      const gated = gate.apply(answersToSignals(result.answers), atEnd);
+      d.setSignals(pullTowardSurprise(gated));
+      gauge?.set(gated, info.text);
     };
     judge.onEmpty = () => {
       gate.reset();
       d.resetSignals();
+      gauge?.reset();
     };
     if (!landmarkMode) {
       const box = createMessageInput({ onInput: (text) => judge.input(text), onBlur: () => judge.blur() });
@@ -183,6 +192,7 @@ loadModel(model.url, stage.renderer)
       if (scriptId) {
         gaze.followPointer = false; // a tap must not pull the eyes
         stage.controls.enabled = false;
+        if (params.get('gauge') !== '0') gauge = new AnalysisGauge();
         const timings = startScriptMode({
           id: scriptId,
           box,
@@ -261,6 +271,7 @@ stage.renderer.setAnimationLoop((time) => {
   timer.update(time);
   const dt = timer.getDelta();
   director?.update(dt);
+  gauge?.update(dt);
   engine?.update(dt);
   rig?.update(dt);
   if (parts && engine) {

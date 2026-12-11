@@ -21,7 +21,8 @@
 | `?mock` | 판정을 가짜 답으로 대신(서버 호출 없음). `?mock=429`(재시도 2회 표시), `?mock=quota`(무료 한도 소진), `?mock=error` |
 | `?demo=ban` / `?demo=jon` | 레퍼런스 문장(반말 / 존댓말)을 한 글자씩 쳐서 재생(자동으로 mock). 위쪽 버튼으로 다시 |
 | `?script=1A` (1A·1B·2A·2B·2C, 제안안 1Ab·1Bb) | 촬영용. 화면을 탭하면 `SCRIPTS[id]`를 실제 모델로 판정하며 초당 6자로 자동 입력, `\|`에서 0.9초 멈춤, 끝나면 2초 유지. 디버그·HUD·버튼 숨김, 얼굴을 세로 화면에 맞춤. 끝난 뒤 다시 탭하면 처음부터 |
-| `?script=1A&mock` | 같은 흐름을 가짜 답(`SCRIPT_MOCKS`, 실제 판정값을 따라 만듦)으로 리허설. `&lat=300`이면 가짜 답 지연을 300ms로 고정 |
+| `?script=1A&mock` | **촬영용 고정 흐름.** 실제 판정 대신 의도한 흐름의 키프레임 답(`SCRIPT_MOCKS`)으로 재생. 값은 멈춤 지점에서만 바뀌고, 멈춤 지점 글자가 찍힌 뒤 0.15초(`SCRIPT.mockLatencyMs`)에 답이 온다(매 테이크 같음). `&lat=300`이면 300ms로 |
+| `?script=1A&gauge=0` | 실시간 분석 게이지 숨김(기본은 보임) |
 | `?script=1A&timing` | 멈춤 지점마다 '글자 → 답 도착', '글자 → 표정 절반 변화' 시간을 화면 구석에 표시(콘솔 `hunjangScript`에도) |
 
 훈장님 두 모델 모두 삼각형 약 5만, 텍스처 2048px WebP(원본 4096px PNG에서 축소).
@@ -58,7 +59,8 @@
 | `src/judge/JudgeClient.ts` | 입력 중 스로틀(350ms·띄어쓰기/문장부호 즉시·멈추면 250ms 뒤 마지막), 캐시, 요청 하나씩·취소·늦은 답 버리기, 한도 소진 시 00:00 UTC까지 멈춤 |
 | `src/judge/signals.ts` | 답 → 신호(감정 5개 = choice 확률, 강도·공손함 = 5단계 확률 가중 평균, 반말·압존법·사물 존대·맞춤법 = '예' 확률) |
 | `src/judge/demo.ts` | `?demo=ban\|jon` 레퍼런스 문장 한 글자씩 치기, `?script…&mock`용 키프레임 답(`SCRIPT_MOCKS`) |
-| `src/script/scriptMode.ts` | `?script` 촬영 모드: 탭 시작, 자동 입력, 멈춤, 화면 맞춤, 반응 시간 재기 |
+| `src/script/scriptMode.ts` | `?script` 촬영 모드: 탭 시작, 자동 입력, 멈춤(그 자리에서 최종 판정), 화면 맞춤, 반응 시간 재기 |
+| `src/script/gauge.ts` | `?script` 실시간 분석 게이지: 감정 막대 4개, 공손함 0~4, 반말·맞춤법 배지(`GAUGE`) |
 | `src/judge/judgeDebug.ts`, `src/judge/evaluate.ts` | `?debug` 판정 패널(원본 답·지연·토큰·재시도·오류), 평가 세트 실행과 신호별 정답률 표 |
 | `src/judge/mock.ts` | `?mock` 가짜 답 |
 | `src/ui/messageInput.ts` | 화면 아래 입력창(300자) |
@@ -128,6 +130,10 @@
   내려가는 건 언제든 된다(`SENTENCE_GATE`, `SignalGate`). 눌린 감정 확률은 다른 감정에 비율대로 나눈다.
   확실한 오타(맞춤법 0.5 초과)는 감정을 놀람 쪽으로 당긴다(`SPELLING_SURPRISE`, 게이트 뒤에 적용): 모델이 공손한 문장이라 happy로 답해도
   얼굴은 어이없는 놀람이 된다. 문장 끝 글자(. ! ? … ~)는 나가 있던 이전 조각 요청을 취소하고 바로 판정한다.
+- 촬영(`?script…&mock`)은 실제 판정이 아니라 의도한 흐름의 고정 키프레임으로 재생한다: 1A·1B는 반말 경악·노여움 → 흐뭇(1A는 끄덕),
+  2A·2B·2C는 흐뭇 → 맞춤법 경악 후 어이없는 놀람 유지. 멈춤 지점에서 바로 최종 판정을 보내고(`judgeNow`), 테이크마다 캐시를 비워
+  반응 지연이 늘 0.15초다. 게이지는 게이트를 거친 판정값(mock이면 키프레임 값 그대로)을 얼굴과 같은 스프링(`EMOTION_BLEND`)으로 따라가고,
+  배지는 경악 규칙의 trigger에서 튀어나와 release 아래에서 사라진다. 틀린 단어는 `GAUGE.typoWords`에서 찾는다.
 - 서버 함수는 서울(`vercel.json` `regions: ["icn1"]`, Hobby는 지역 하나를 고를 수 있음). 함수→모델 지연 중앙값 0.26초(iad1 0.35초).
 - 판정 모델은 `JUDGE.model = '@cf/cloudflare/clef-flash'`(Workers AI 자체 모델, 뉴런 과금 → 하루 무료 할당 안).
   `typesafe/jev`는 Cloudflare 문서상 서드파티 모델이라 AI Gateway 선불 크레딧(Unified Billing, 카드 결제)으로만 과금되어 무료로 쓸 수 없다.

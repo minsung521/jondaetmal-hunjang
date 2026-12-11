@@ -1068,7 +1068,7 @@ export const JUDGE = {
 
 // ── Recording scripts (?script=<id>) ────────────────────────────────────────────────────────
 // Typed into the message box one syllable at a time after a tap, judged by the real model
-// (add &mock to rehearse with fake answers). "|" = pause there (not typed).
+// (add &mock for the fixed keyframe answers in src/judge/demo.ts). "|" = pause there (not typed).
 
 export const SCRIPT = {
   /** Typing speed (syllables / characters per second). */
@@ -1079,6 +1079,11 @@ export const SCRIPT = {
   holdMs: 2000,
   /** From the tap to the first character (ms). */
   startDelayMs: 500,
+  /**
+   * With &mock: the fake answer arrives this long after the pause's last character (ms), every
+   * take (&lat=<ms> overrides). At a pause the judgement goes out at once as a final one.
+   */
+  mockLatencyMs: 150,
   /**
    * Camera for a portrait phone: at least `width` × `height` eyeDist of face is in view, aimed
    * `lookDown` eyeDist below the eyes (negative = the face sits higher on screen, clear of the
@@ -1097,6 +1102,30 @@ export const SCRIPTS: Record<string, string> = {
   // the reversal by itself, so the reversal ends on thanks/respect it can read.
   '1Ab': '교수님 수업 진짜 지루해…| 할 틈이 없었습니다. 감사합니다!|',
   '1Bb': '교수님, 솔직히 저 이 수업 싫어…| 하는 사람을 이해 못 하겠습니다.| 존경합니다, 교수님!|',
+};
+
+/**
+ * Live analysis gauge shown in ?script mode (&gauge=0 hides it): between the face and the
+ * message box, clear of the right edge (Reels buttons), the top (title text) and the bottom 20 %
+ * (captions). It shows the judged values after the SENTENCE_GATE (with &mock: the keyframe
+ * values), smoothed as fast as the face (EMOTION_BLEND); the badges pop in at the event rule's
+ * trigger and out below its release (SIGNAL_RULES banmal / spelling).
+ */
+export const GAUGE = {
+  title: '실시간 분석',
+  bars: [
+    { emotion: 'happy', label: '흐뭇', color: '#e09a2f' },
+    { emotion: 'sad', label: '서운', color: '#4f86d1' },
+    { emotion: 'angry', label: '노여움', color: '#d84545' },
+    { emotion: 'surprised', label: '놀람', color: '#8f5fd0' },
+  ] as { emotion: Emotion; label: string; color: string }[],
+  politeness: { label: '공손함', color: '#3a9e63' },
+  badges: { banmal: '반말 감지', spelling: '맞춤법 오류' },
+  /**
+   * Misspellings the spelling badge can name ("맞춤법 오류: 낳았습니다"): the first one found in
+   * the message is shown; an unlisted typo shows the badge without a word.
+   */
+  typoWords: ['낳았습니다', '낳았어요', '낳았다', '무뇌한', '곱셈추위', '금새', '몇일', '오랫만', '설겆이', '역활'],
 };
 
 /** What is on screen at the n-th pause of a script (n = 1…), without the "|" marks. */

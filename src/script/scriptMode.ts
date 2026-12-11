@@ -4,7 +4,9 @@
 // it is typed into the box one syllable at a time (SCRIPT.charsPerSecond), pausing at each "|"
 // (SCRIPT.pauseMs) and holding SCRIPT.holdMs after the last character. The box is read-only and
 // never focused, so the phone keyboard never comes up. The judge runs as usual (real model, or
-// fake answers with &mock). Tap again after the end to restart.
+// the fixed keyframe answers with &mock); at each pause the final judgement goes out at once
+// (so with &mock the face reacts SCRIPT.mockLatencyMs after the pause's last character, every
+// take). Tap again after the end to restart.
 //
 // &timing adds a small read-out: for each pause, how long after its last character the
 // judgement arrived and the face had made half of its change (also in hunjang.scriptTimings).
@@ -153,6 +155,7 @@ export function startScriptMode(opts: {
     hint.style.display = 'none';
     timings.length = 0;
     samples.clear();
+    if (judge.mock) judge.clearCache(); // same fake latency on every take
     // Restart from an empty box (the face eases back to neutral meanwhile).
     if (box.value) {
       box.value = '';
@@ -175,6 +178,7 @@ export function startScriptMode(opts: {
         pause++;
         const t: PauseTiming = { pause, text: box.value, tChar: performance.now() };
         timings.push(t);
+        judge.judgeNow();
         setTimeout(() => settle(t), WINDOW_S * 1000 + 50);
         const last = chars.slice(i + 2).every((c) => c === '|');
         await sleep(last ? SCRIPT.holdMs : SCRIPT.pauseMs);

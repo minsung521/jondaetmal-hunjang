@@ -75,63 +75,70 @@ export const DEMOS: Record<string, Demo> = {
   },
 };
 
-// ?script rehearsal (&mock): fake answers that follow the intended flow of each script.
+// ?script&mock: the recording takes. Fixed answers that play the intended flow of each script
+// (not the real model's answers): they change only at the pauses, so every take is the same.
+//   1A/1Ab  지루해… 반말 경악·노여움 → 없었습니다. 흐뭇·끄덕 → 감사합니다! 흐뭇 유지
+//   1B/1Bb  싫어… 반말 경악·노여움 → 하겠습니다 흐뭇 (1Bb: → 교수님! 흐뭇 유지)
+//   2A/2B/2C 앞부분 흐뭇 → 맞춤법 경악, 어이없는 놀람 유지
+// Each script starts on a calm keyframe at its first character, so no prefix falls through to
+// the crude string rules in mock.ts. The answer arrives SCRIPT.mockLatencyMs after the pause.
 const S = (id: string) => SCRIPTS[id].replaceAll('|', '');
-const polite = { politeness: 3.5, banmal: 0.04 };
+const calm = (text: string, politeness = 2.6) =>
+  at(text, text[0], { emotion: { neutral: 0.82, happy: 0.1, sad: 0.04, angry: 0.04 }, intensity: 1, politeness, banmal: 0.05 });
+const banmalShock: Omit<DemoKeyframe, 'upTo'> = {
+  emotion: { angry: 0.88, surprised: 0.05, sad: 0.04, neutral: 0.03 },
+  intensity: 3.2,
+  politeness: 0.7,
+  banmal: 0.93,
+};
+const pleased = (politeness: number, happy = 0.88): Omit<DemoKeyframe, 'upTo'> => ({
+  emotion: { happy, neutral: (1 - happy) * 0.7, surprised: (1 - happy) * 0.3 },
+  intensity: 3,
+  politeness,
+  banmal: 0.03,
+});
+const typoShock: Omit<DemoKeyframe, 'upTo'> = {
+  emotion: { surprised: 0.9, happy: 0.05, neutral: 0.03, angry: 0.02 },
+  intensity: 3,
+  politeness: 3.3,
+  banmal: 0.04,
+  spelling: 0.93,
+};
 export const SCRIPT_MOCKS: Demo[] = [
-  // Values follow what the real judge answered at each pause (probe=points:<id>), so a
-  // rehearsal looks like the take. Mid-sentence rises of banmal/angry/spelling are held by the
-  // SignalGate just as with real answers.
   ...['1A', '1Ab'].map((id) => ({
     label: id,
     text: S(id),
     keyframes: [
-      at(S(id), '교수님', { emotion: { neutral: 0.55, angry: 0.25, happy: 0.2 }, intensity: 1, politeness: 2.5, banmal: 0.14 }),
-      at(S(id), '지루해…', { emotion: { angry: 0.88, sad: 0.06, neutral: 0.06 }, intensity: 3, politeness: 0.9, banmal: 0.88 }),
-      ...(id === '1A'
-        ? [at(S(id), '없었습니다.', { emotion: { angry: 0.75, neutral: 0.15, happy: 0.1 }, intensity: 2.5, politeness: 1.5, banmal: 0.4 })]
-        : []),
-      at(S(id), '감사합니다!', { emotion: { happy: 0.86, angry: 0.06, neutral: 0.08 }, intensity: 2.5, ...polite }),
+      calm(S(id)),
+      at(S(id), '지루해…', banmalShock),
+      at(S(id), '없었습니다.', pleased(3.6)),
+      at(S(id), '감사합니다!', pleased(3.9, 0.92)),
     ],
   })),
   ...['1B', '1Bb'].map((id) => ({
     label: id,
     text: S(id),
     keyframes: [
-      at(S(id), '교수님,', { emotion: { neutral: 0.68, angry: 0.13, happy: 0.19 }, intensity: 1, politeness: 2.8, banmal: 0.1 }),
-      at(S(id), '싫어…', { emotion: { angry: 0.9, sad: 0.06, neutral: 0.04 }, intensity: 3, politeness: 0.9, banmal: 0.93 }),
-      at(S(id), '하겠습니다', { emotion: { angry: 0.88, sad: 0.07, neutral: 0.05 }, intensity: 3, politeness: 1.2, banmal: 0.5 }),
-      ...(id === '1Bb'
-        ? [at(S(id), '교수님!', { emotion: { happy: 0.85, angry: 0.06, neutral: 0.09 }, intensity: 2.5, ...polite })]
-        : []),
+      calm(S(id)),
+      at(S(id), '싫어…', banmalShock),
+      at(S(id), '하겠습니다', pleased(3.5)),
+      ...(id === '1Bb' ? [at(S(id), '교수님!', pleased(3.9, 0.92))] : []),
     ],
   })),
   {
     label: '2A',
     text: S('2A'),
-    keyframes: [
-      at(S('2A'), '실장님,', { emotion: { neutral: 0.7, happy: 0.1, angry: 0.14, sad: 0.06 }, intensity: 1, ...polite }),
-      at(S('2A'), '덕분에', { emotion: { happy: 0.85, neutral: 0.13, surprised: 0.02 }, intensity: 1.5, ...polite }),
-      at(S('2A'), '낳았습니다.', { emotion: { happy: 0.75, neutral: 0.1, surprised: 0.11, angry: 0.04 }, intensity: 1.8, ...polite, spelling: 0.89 }),
-    ],
+    keyframes: [calm(S('2A'), 3.2), at(S('2A'), '덕분에', pleased(3.6)), at(S('2A'), '낳았습니다.', typoShock)],
   },
   {
     label: '2B',
     text: S('2B'),
-    keyframes: [
-      at(S('2B'), '장인어른,', { emotion: { neutral: 0.63, happy: 0.08, angry: 0.18, sad: 0.11 }, intensity: 1, ...polite }),
-      at(S('2B'), '배우겠습니다.', { emotion: { happy: 0.89, neutral: 0.1, angry: 0.01 }, intensity: 1.7, ...polite }),
-      at(S('2B'), '무뇌한이라서요!', { emotion: { happy: 0.52, surprised: 0.18, angry: 0.12, neutral: 0.13, sad: 0.05 }, intensity: 1.8, ...polite, spelling: 0.89 }),
-    ],
+    keyframes: [calm(S('2B'), 3.2), at(S('2B'), '배우겠습니다.', pleased(3.7)), at(S('2B'), '무뇌한이라서요!', typoShock)],
   },
   {
     label: '2C',
     text: S('2C'),
-    keyframes: [
-      at(S('2C'), '할머니,', { emotion: { neutral: 0.48, angry: 0.3, happy: 0.1, sad: 0.07, surprised: 0.05 }, intensity: 1, ...polite }),
-      at(S('2C'), '조심하세요!', { emotion: { happy: 0.86, neutral: 0.11, angry: 0.02, surprised: 0.01 }, intensity: 1.6, ...polite }),
-      at(S('2C'), '심하대요', { emotion: { happy: 0.54, surprised: 0.27, neutral: 0.09, angry: 0.07, sad: 0.03 }, intensity: 2, ...polite, spelling: 0.91 }),
-    ],
+    keyframes: [calm(S('2C'), 3.2), at(S('2C'), '조심하세요!', pleased(3.7)), at(S('2C'), '심하대요', typoShock)],
   },
 ];
 

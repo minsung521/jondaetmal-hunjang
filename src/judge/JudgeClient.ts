@@ -179,6 +179,24 @@ export class JudgeClient {
     this.emit();
   }
 
+  /**
+   * Final judgement of the current text right now, without waiting JUDGE.finalDelayMs (a
+   * ?script pause: the scripted typing has stopped there). Replaces a stale request in flight.
+   */
+  judgeNow(): void {
+    clearTimeout(this.finalTimer);
+    clearTimeout(this.throttleTimer);
+    this.throttleTimer = undefined;
+    if (!this.latest) return;
+    this.onTyping(false);
+    this.request(this.latest, true);
+  }
+
+  /** Forget cached answers (?script&mock: every take waits the same fake latency). */
+  clearCache(): void {
+    this.cache.clear();
+  }
+
   /** The box lost focus: stop the "looking at the message" pose (pending judgements still run). */
   blur(): void {
     this.onTyping(false);
