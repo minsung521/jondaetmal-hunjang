@@ -13,6 +13,15 @@ const BANMAL_A: JudgeQuestion = {
   criteria: { true: '끝난 마지막 문장이 반말 어미로 끝났다', false: '마지막 문장이 존댓말로 끝났거나 아직 끝나지 않았다' },
 };
 
+const BANMAL_C: JudgeQuestion = {
+  type: 'noul',
+  instructions:
+    '지금까지 쓴 `message`의 마지막 문장이 반말 어미(해체·해라체: "~해", "~야", "~냐", "~자", "~해라", "~줘", "~어…")로 끝났나요? ' +
+    '해요체("~요")나 하십시오체("~니다")로 끝나면 아니오입니다. ' +
+    '마지막 문장이 아직 끝나지 않아 조사나 연결 어미(예: "덕분에", "~해서", "~는데", "~고", "~지만")로 끝났으면 아니오입니다.',
+  criteria: { true: '마지막 문장이 반말 어미로 끝났다', false: '마지막 문장이 존댓말로 끝났거나 아직 끝나지 않았다' },
+};
+
 const EMOTION_CRITERIA = {
   neutral: '담담함: 특별한 감정이 들지 않는 평범한 내용',
   happy: '흐뭇함: 윗사람에게 공손하고 예의 바르거나 따뜻하고 기특한 말',
@@ -45,4 +54,6 @@ export const JUDGE_VARIANTS: Record<string, Record<string, JudgeQuestion>> = {
   a: { banmal: BANMAL_A, emotion: EMOTION_A },
   b: { banmal: BANMAL_A, emotion: EMOTION_B },
   ban: { banmal: BANMAL_A },
+  c: { banmal: BANMAL_C },
+  d: { banmal: BANMAL_C, emotion: EMOTION_B },
 };

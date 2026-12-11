@@ -752,12 +752,13 @@ export const EMOTION_BLEND = {
 };
 
 /**
- * Mid-typing fragments often look rude before they are finished ("실장님, 걱정해" → "걱정해 주신"),
- * so these signals may only rise on a judgement of a finished sentence: text ending in one of
- * `ends`, or the final judgement after typing stopped. They may fall at any time. When an emotion
- * is held down, its freed probability goes to the other emotions in proportion.
+ * Mid-typing fragments often look rude or misspelt before they are finished ("실장님, 걱정해" →
+ * "걱정해 주신", "장인어" → "장인어른"), so these signals may only rise on a judgement of a
+ * finished sentence: text ending in one of `ends`, or the final judgement after typing stopped.
+ * They may fall at any time. When an emotion is held down, its freed probability goes to the
+ * other emotions in proportion.
  */
-export const SENTENCE_GATE = { ends: '.!?…~\n', signals: ['banmal', 'angry'] as SignalName[] };
+export const SENTENCE_GATE = { ends: '.!?…~\n', signals: ['banmal', 'angry', 'spelling'] as SignalName[] };
 
 /**
  * A typo the judge is sure about makes 훈장님 dumbfounded, never angry: once `spelling` passes

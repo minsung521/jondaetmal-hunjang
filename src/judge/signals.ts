@@ -5,7 +5,7 @@
 //   intensity          = probability-weighted level of the 5-step intensity score (0..4)
 //   politeness         = probability-weighted level of the 5-step politeness score (0..4)
 //   banmal, wrongHonorific, apjonbeop, spelling = P(yes) of each noul question
-//   (a sure typo also pulls the emotions toward surprised: SPELLING_SURPRISE)
+//   (main.ts then applies SignalGate and pullTowardSurprise)
 import { EMOTIONS, SENTENCE_GATE, SPELLING_SURPRISE, type Emotion, type SignalName } from '../config';
 import type { JudgeAnswer } from './types';
 
@@ -41,12 +41,6 @@ export function answersToSignals(answers: Record<string, JudgeAnswer>): Partial<
     const a = answers[name];
     if (a?.type === 'noul') out[name] = clamp(a.noul, 0, 1);
   }
-  // A sure typo pulls the emotion toward surprised (config SPELLING_SURPRISE).
-  const { from, weight } = SPELLING_SURPRISE;
-  const m = clamp((weight * ((out.spelling ?? 0) - from)) / (1 - from), 0, 1);
-  if (m > 0 && emotion?.type === 'choice') {
-    for (const e of EMOTIONS) out[e] = (1 - m) * (out[e] ?? 0) + (e === 'surprised' ? m : 0);
-  }
   return out;
 }
 
@@ -57,6 +51,19 @@ export function topEmotion(answers: Record<string, JudgeAnswer>): (typeof EMOTIO
   let best: (typeof EMOTIONS)[number] | null = null;
   for (const e of EMOTIONS) if (best === null || (a.probabilities?.[e] ?? 0) > (a.probabilities?.[best] ?? 0)) best = e;
   return best;
+}
+
+/**
+ * A sure typo pulls the emotions toward surprised (config SPELLING_SURPRISE). Applied after the
+ * SignalGate, so a misspelt-looking fragment mid-word does not count.
+ */
+export function pullTowardSurprise(signals: Partial<Record<SignalName, number>>): Partial<Record<SignalName, number>> {
+  const { from, weight } = SPELLING_SURPRISE;
+  const m = clamp((weight * ((signals.spelling ?? 0) - from)) / (1 - from), 0, 1);
+  if (m <= 0 || signals.surprised === undefined) return signals;
+  const out = { ...signals };
+  for (const e of EMOTIONS) out[e] = (1 - m) * (out[e] ?? 0) + (e === 'surprised' ? m : 0);
+  return out;
 }
 
 /** Whether a judged text ends a sentence (config SENTENCE_GATE.ends). */
