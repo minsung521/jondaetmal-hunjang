@@ -40,7 +40,7 @@ import { shellSkinCheck } from './face/shellCheck';
 import { JudgeClient, httpTransport, mockTransport } from './judge/JudgeClient';
 import { SignalGate, answersToSignals, endsSentence, pullTowardSurprise } from './judge/signals';
 import { createJudgeDebug } from './judge/judgeDebug';
-import type { MockMode } from './judge/mock';
+import { setMockLatency, type MockMode } from './judge/mock';
 import { DEMOS, playDemo } from './judge/demo';
 import { startScriptMode } from './script/scriptMode';
 import { createMessageInput } from './ui/messageInput';
@@ -56,6 +56,8 @@ const demo = DEMOS[params.get('demo') ?? ''] ?? null;
 const mockParam = params.get('mock');
 const mockMode: MockMode | null =
   mockParam === null ? (demo ? 'ok' : null) : (['429', 'quota', 'error'] as const).find((m) => m === mockParam) ?? 'ok';
+const mockLatency = Number(params.get('lat'));
+if (mockMode && params.has('lat') && Number.isFinite(mockLatency)) setMockLatency(Math.max(0, mockLatency));
 if (debug) document.body.classList.add('debug');
 
 const hud = document.getElementById('hud')!;

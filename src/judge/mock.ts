@@ -123,9 +123,15 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** Fixed fake latency in ms (?mock&lat=<ms>, for timing rehearsals); null = 180–430 ms. */
+let fixedLatency: number | null = null;
+export function setMockLatency(ms: number | null): void {
+  fixedLatency = ms;
+}
+
 export async function mockJudge(text: string, signal: AbortSignal, mode: MockMode): Promise<JudgeResult> {
   const slow = mode === '429' ? 1500 : 0;
-  await sleep(180 + Math.random() * 250 + slow, signal);
+  await sleep((fixedLatency ?? 180 + Math.random() * 250) + slow, signal);
   if (mode === 'quota') {
     return {
       ok: false,
