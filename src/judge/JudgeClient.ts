@@ -7,13 +7,14 @@
 //   • under JUDGE.minChars nothing is sent; the same sentence again → cached answer
 //   • one request in flight at a time: a newer sentence waits and goes out the moment the
 //     current answer arrives (so reactions keep coming even when the model is slower than the
-//     throttle); the final judgement and an emptied box abort the request in flight, and an
-//     answer that arrives for an aborted request is dropped
+//     throttle); the final judgement, a sentence end (. ! ? … ~) and an emptied box abort the
+//     request in flight, and an answer that arrives for an aborted request is dropped
 //   • any failure keeps the last signals; "daily allowance used up" also stops requests
 //     until 00:00 UTC (when Cloudflare resets it)
 //   • empty box → signals reset
 import { JUDGE } from '../config';
 import { mockJudge, type MockMode } from './mock';
+import { endsSentence } from './signals';
 import type { JudgeFail, JudgeOk, JudgeResult } from './types';
 
 export type Transport = (text: string, signal: AbortSignal) => Promise<JudgeResult>;
@@ -157,10 +158,11 @@ export class JudgeClient {
     this.onTyping(true);
     this.view.phase = 'typing';
     if (JUDGE.immediateAfter.includes(text.slice(-1))) {
-      // A word or a clause just ended: judge now.
+      // A word or a clause just ended: judge now. A finished sentence also replaces a request
+      // still in flight for an older fragment (whose answer the SignalGate would mostly hold).
       clearTimeout(this.throttleTimer);
       this.throttleTimer = undefined;
-      this.request(text, false);
+      this.request(text, false, endsSentence(text));
     } else if (this.throttleTimer === undefined) {
       const wait = Math.max(0, this.lastSendAt + JUDGE.throttleMs - performance.now());
       this.throttleTimer = setTimeout(() => {
@@ -206,8 +208,11 @@ export class JudgeClient {
     this.onResult(result, { text, final });
   }
 
-  /** Judge `raw` now if possible; final = typing has stopped (may abort a stale request). */
-  private request(raw: string, final: boolean): void {
+  /**
+   * Judge `raw` now if possible; final = typing has stopped. final or supersede: abort a stale
+   * request in flight instead of queueing behind it.
+   */
+  private request(raw: string, final: boolean, supersede = final): void {
     const text = raw.trim();
     if (text.length < JUDGE.minChars) {
       if (final) {
@@ -240,11 +245,11 @@ export class JudgeClient {
         if (final) this.finalWanted = true; // already asking exactly this
         return;
       }
-      if (!final) {
+      if (!supersede) {
         this.pending = text; // goes out when the current answer arrives
         return;
       }
-      this.cancel(); // typing stopped: the request in flight is stale
+      this.cancel(); // typing stopped or a sentence ended: the request in flight is stale
     }
     void this.send(text, final);
   }

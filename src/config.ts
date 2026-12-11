@@ -1007,10 +1007,14 @@ export const JUDGE = {
     },
     banmal: {
       type: 'noul',
+      // Tested against the scripts and the eval set (api/judge.ts ?probe=eval): an ending followed
+      // by … still counts ("싫어…"), an unfinished clause does not ("…걱정해 주신 덕분에").
       instructions:
-        '지금까지 쓴 `message`의 마지막 문장 끝이 반말(해체·해라체: "~해", "~야", "~냐", "~자", "~해라", "~줘", "~어…")인가요? ' +
-        '해요체("~요")나 하십시오체("~니다")로 끝나면 아니오입니다.',
-      criteria: { true: '마지막 문장 끝이 반말이다', false: '마지막 문장 끝이 해요체나 하십시오체다' },
+        '지금까지 쓴 `message`의 마지막 문장 끝이 반말(해체·해라체: "~해", "~야", "~냐", "~자", "~해라", "~줘")인가요? ' +
+        '반말 어미 뒤에 말줄임표가 붙어도("싫어…", "피곤해…") 반말입니다. ' +
+        '해요체("~요")나 하십시오체("~니다")로 끝나면 아니오입니다. ' +
+        '조사나 연결 어미(예: "덕분에", "~해서", "~는데", "~하고")로 끝나 문장이 아직 이어지는 중이면 아니오입니다.',
+      criteria: { true: '마지막 문장 끝이 반말이다', false: '마지막 문장 끝이 존댓말이거나 문장이 아직 안 끝났다' },
     },
     wrongHonorific: {
       type: 'noul',
@@ -1039,10 +1043,13 @@ export const JUDGE = {
     },
     emotion: {
       type: 'choice',
+      // Judged on the last sentence: a reversal ("…할 틈이 없었습니다. 감사합니다!") reads as happy;
+      // this small model does not get the joke from the reversal alone.
       instructions:
         '윗사람(교수님·실장님·장인어른·할머니 등)에게 보낼 이 메시지를 옆에서 본 엄한 서당 훈장님의 감정은 무엇인가요? ' +
-        '윗사람에게 반말을 하거나 무례하면 angry, 공손하고 따뜻하면 happy, 맞춤법이 틀려 뜻이 엉뚱하게 바뀌었으면 surprised로 판단하세요. ' +
-        '말투뿐 아니라 지금까지 쓴 내용 전체의 뜻(앞에서 무례해 보였어도 뒤에서 뜻이 바뀌는지)을 보세요.',
+        '판단은 메시지의 마지막 문장을 기준으로 하세요. 마지막 문장이 존댓말로 끝나고 윗사람을 칭찬하거나 고마워하면, ' +
+        '앞에서 반말처럼 보였던 말이 있어도(말줄임표 뒤에서 뜻이 뒤집히는 농담) happy입니다. ' +
+        '마지막 문장이 반말이거나 무례하면 angry, 맞춤법이 틀려 뜻이 엉뚱하게 바뀌었으면 surprised입니다.',
       criteria: {
         neutral: '담담함: 특별한 감정이 들지 않는 평범한 내용',
         happy: '흐뭇함: 윗사람에게 공손하고 예의 바르거나 따뜻하고 기특한 말',
@@ -1086,6 +1093,10 @@ export const SCRIPTS: Record<string, string> = {
   '2A': '실장님, 걱정해 주신 덕분에| 병이 다 낳았습니다.|',
   '2B': '장인어른, 열심히 배우겠습니다.| 제가 낚시는 완전 무뇌한이라서요!|',
   '2C': '할머니, 감기 조심하세요!| 요즘 곱셈추위가 심하대요|',
+  // Proposed rewordings (checked with ?probe=points:<id>): the small judge model does not get
+  // the reversal by itself, so the reversal ends on thanks/respect it can read.
+  '1Ab': '교수님 수업 진짜 지루해…| 할 틈이 없었습니다. 감사합니다!|',
+  '1Bb': '교수님, 솔직히 저 이 수업 싫어…| 하는 사람을 이해 못 하겠습니다.| 존경합니다, 교수님!|',
 };
 
 /** What is on screen at the n-th pause of a script (n = 1…), without the "|" marks. */
