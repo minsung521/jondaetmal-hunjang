@@ -20,6 +20,9 @@
 | `?landmarks` | 기준점 17개 찍기 도구. 다 찍으면 JSON 텍스트 상자 + 복사 버튼 |
 | `?mock` | 판정을 가짜 답으로 대신(서버 호출 없음). `?mock=429`(재시도 2회 표시), `?mock=quota`(무료 한도 소진), `?mock=error` |
 | `?demo=ban` / `?demo=jon` | 레퍼런스 문장(반말 / 존댓말)을 한 글자씩 쳐서 재생(자동으로 mock). 위쪽 버튼으로 다시 |
+| `?script=1A` (1A·1B·2A·2B·2C) | 촬영용. 화면을 탭하면 `SCRIPTS[id]`를 실제 모델로 판정하며 초당 6자로 자동 입력, `\|`에서 0.9초 멈춤, 끝나면 2초 유지. 디버그·HUD·버튼 숨김, 얼굴을 세로 화면에 맞춤. 끝난 뒤 다시 탭하면 처음부터 |
+| `?script=1A&mock` | 같은 흐름을 가짜 답(`SCRIPT_MOCKS`)으로 리허설 |
+| `?script=1A&timing` | 멈춤 지점마다 '글자 → 답 도착', '글자 → 표정 절반 변화' 시간을 화면 구석에 표시(콘솔 `hunjangScript`에도) |
 
 훈장님 두 모델 모두 삼각형 약 5만, 텍스처 2048px WebP(원본 4096px PNG에서 축소).
 
@@ -53,12 +56,13 @@
 | `api/judge.ts` | 단계 F 서버 함수(Vercel). `POST /api/judge {text}` → 판정 모델의 원본 답. 질문은 config, 키는 환경변수 |
 | `api/_lib/decisionModel.ts` | 판정 모델 호출 어댑터(지금은 Cloudflare Workers AI REST). 호스트를 바꿀 때 이 파일만 바꾼다 |
 | `src/judge/JudgeClient.ts` | 입력 중 스로틀(350ms·띄어쓰기/문장부호 즉시·멈추면 250ms 뒤 마지막), 캐시, 요청 하나씩·취소·늦은 답 버리기, 한도 소진 시 00:00 UTC까지 멈춤 |
-| `src/judge/signals.ts` | 답 → 신호(감정 8개 = choice 확률, 강도·공손함 = 5단계 확률 가중 평균, 반말·압존법·사물 존대 = '예' 확률) |
-| `src/judge/demo.ts` | `?demo=ban|jon` 레퍼런스 문장 한 글자씩 치기(+ mock 키프레임 답) |
+| `src/judge/signals.ts` | 답 → 신호(감정 5개 = choice 확률, 강도·공손함 = 5단계 확률 가중 평균, 반말·압존법·사물 존대·맞춤법 = '예' 확률) |
+| `src/judge/demo.ts` | `?demo=ban\|jon` 레퍼런스 문장 한 글자씩 치기, `?script…&mock`용 키프레임 답(`SCRIPT_MOCKS`) |
+| `src/script/scriptMode.ts` | `?script` 촬영 모드: 탭 시작, 자동 입력, 멈춤, 화면 맞춤, 반응 시간 재기 |
 | `src/judge/judgeDebug.ts`, `src/judge/evaluate.ts` | `?debug` 판정 패널(원본 답·지연·토큰·재시도·오류), 평가 세트 실행과 신호별 정답률 표 |
 | `src/judge/mock.ts` | `?mock` 가짜 답 |
 | `src/ui/messageInput.ts` | 화면 아래 입력창(300자) |
-| `src/data/jev-eval.json` | 평가 세트 24문장(공손·반말·압존법·사물 존대·아첨·경박 각 4)과 기대 신호 |
+| `src/data/jev-eval.json` | 평가 세트 28문장(공손·반말·압존법·사물 존대·아첨·경박·맞춤법 각 4)과 기대 신호 |
 
 ## 설계 메모
 
@@ -80,11 +84,14 @@
 - 눈: 눈알이 피부보다 앞에 있어 eyeBlink·eyeSquint·eyeWide는 눈꺼풀 셸이 맡고, 같은 이름의 피부 모프(볼·눈썹)는 보조.
   셸은 엔진 채널 값(`engine.getValue`)을 매 프레임 읽는다. 셸 각도는 '보이는 눈알 원의 반각'에 대한 비율이라 두 모델에 같은 값이 맞는다.
 - 표정은 층으로 쌓는다(`ExpressionDirector`).
-  1. 감정 층(기본 얼굴): 판정의 감정 8개 확률 p를 p^γ로 날카롭게 해 다시 합 1로 맞추고(`EMOTION_BLEND.gamma` 1.5),
+  1. 감정 층(기본 얼굴): 판정의 감정 5개(neutral·흐뭇·서운·노여움·놀람) 확률 p를 p^γ로 날카롭게 해 다시 합 1로 맞추고(`EMOTION_BLEND.gamma` 1.5),
      감정마다 따로 스프링으로 부드럽게(기분 0.4초, 놀람 0.15초) 한 가중치로 `EMOTION_POSES`(모프 + 고개 + 시선)를 섞은 뒤
      f(강도) = 0.25 → 1.0(강도 0 → 4)을 곱한다. 자세 값은 실사 기준 절대값이라 모델의 `expression.intensity`·`headIntensity`는 안 쓴다.
-  2. 훈계 층(이벤트): `SIGNAL_RULES`의 시퀀스(반말 경악→노기, 압존법 헛기침→도리질, 사물 존대 갸웃, happy가 처음 0.5를 넘을 때 끄덕임)가
+  2. 훈계 층(이벤트): `SIGNAL_RULES`의 시퀀스(반말 경악→노기+부들부들, 맞춤법 경악→어이없는 놀람, 압존법 헛기침→도리질,
+     사물 존대 갸웃, happy가 0.5를 넘을 때 천천히 끄덕, angry가 0.5를 넘을 때 짧게 부들부들)가
      감정 얼굴 위에 더해진다. 이 층에는 모델별 `expression.intensity`·`headIntensity`가 곱해진다.
+     경악은 고개를 뒤로 확 젖히는 `snap`(덜 감쇠된 스프링의 계단 응답이라 살짝 넘쳤다 돌아옴)이고,
+     그 단계 동안만 `caps`로 jawOpen·eyeWide 상한을 올린다. eyeWide·눈썹 올림·jawOpen 채널은 감쇠비 0.45로 살짝 넘친다.
   3. 살아 있는 느낌: 1등 감정이 바뀌는 순간 0.15초 튀기(`EMOTION_POP`), 눈썹·입가·고개 잔떨림(`IDLE_NOISE`), 숨쉬기, 깜빡임.
   모든 기여는 엔진 채널 단위로 합산한다(`mouthSmile`과 `mouthSmileLeft`가 서로 덮어쓰지 않게) → 0~1 자르기 → 모델별 `expression.caps` 상한
   (섬뜩함 방지, 모든 층). 채널 스프링은 빠르게(ω 30) 두고 감정 전환 시간은 디렉터의 가중치 스프링이 정한다.
@@ -111,14 +118,16 @@
   띄어쓰기·문장부호에서는 바로, 멈추면 250ms 뒤 마지막 판정. 요청은 한 번에 하나만 나가고, 그동안 바뀐 문장은 답이 오는 즉시 이어서 보낸다
   (모델이 350ms보다 느려도 입력 중 반응이 끊기지 않게). 마지막 판정과 입력창 비우기는 나가 있는 요청을 취소하고 그 답은 버린다.
   2자 미만·같은 문장(캐시)은 요청 안 함. 입력 중 시선은 아래로 30%만.
-  질문: 감정 choice 8개(훈장님이 느낄 감정) + 강도 score 5단계 + 공손함 score 5단계 + 반말·압존법·사물 존대 noul.
+  상황: 윗사람(교수님·실장님·장인어른·할머니 등)에게 보내는 카톡을 옆에서 본 엄한 서당 훈장님.
+  질문: 감정 choice 5개 + 강도 score 5단계 + 공손함 score 5단계 + 반말·압존법·사물 존대·맞춤법 noul.
+  맞춤법(낫다/낳다, 문외한/무뇌한, 꽃샘추위/곱셈추위 등)이 0.5를 넘으면 경악 후 노여움이 아니라 어이없는 놀람으로 남는다.
   429는 서버에서 0.5초·1초 두 번 재시도, Cloudflare 3036(하루 무료 10,000 뉴런 소진)은 재시도 없이 마지막 신호 유지 + 00:00 UTC까지 요청 중지.
   오류는 어떤 경우든 마지막 신호를 유지하고 `?debug`에만 보인다.
 - 판정 모델은 `JUDGE.model = '@cf/cloudflare/clef-flash'`(Workers AI 자체 모델, 뉴런 과금 → 하루 무료 할당 안).
   `typesafe/jev`는 Cloudflare 문서상 서드파티 모델이라 AI Gateway 선불 크레딧(Unified Billing, 카드 결제)으로만 과금되어 무료로 쓸 수 없다.
   두 모델은 같은 질문 형식(noul/choice/score)과 같은 답 형식을 쓰므로 `JUDGE.model` 한 줄로 바꿀 수 있다(어댑터가 두 호출 방식 모두 처리).
 - 호출량 측정: 미리보기 배포에서만 `GET /api/judge?probe=short|ban|jon|max`가 `JUDGE.probes`의 고정 문장 하나를 실제로 판정해
-  입력 토큰(`usage.input_tokens`)을 돌려준다(프로덕션에서는 405).
+  입력 토큰(`usage.input_tokens`)을 돌려준다(프로덕션에서는 405). `?probe=script:1A:2`는 스크립트 1A의 두 번째 멈춤 지점까지의 문장을 판정한다.
 - 이음새 정점(같은 위치, 다른 UV)은 위치로 계산하므로 같은 이동을 받는다. `?debug` → 모프 생성 → 점검에서 차이(0)를 볼 수 있다.
 
 ## 개발

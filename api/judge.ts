@@ -50,6 +50,10 @@ export default {
  */
 function probe(request: Request): Promise<Response> {
   const key = new URL(request.url).searchParams.get('probe') ?? '';
+  const trace = /^trace:([0-9A-Za-z]+)$/.exec(key);
+  if (trace && Object.hasOwn(SCRIPTS, trace[1]) && process.env.VERCEL_ENV !== 'production') {
+    return traceScript(SCRIPTS[trace[1]], request.signal);
+  }
   let text: string | undefined = Object.hasOwn(JUDGE.probes, key) ? JUDGE.probes[key] : undefined;
   const m = /^script:([0-9A-Za-z]+):(\d+)$/.exec(key);
   if (m && Object.hasOwn(SCRIPTS, m[1])) {
@@ -60,6 +64,60 @@ function probe(request: Request): Promise<Response> {
     return Promise.resolve(fail('bad_request', 'POST만 받아요.', 405));
   }
   return judge(text, request.signal);
+}
+
+/**
+ * GET /api/judge?probe=trace:<id> (preview only): judges every prefix of SCRIPTS[id] as it
+ * appears while being typed (one syllable at a time) and returns one short row per prefix, so a
+ * script can be checked for fragments that look rude before the sentence is finished.
+ */
+async function traceScript(script: string, signal: AbortSignal): Promise<Response> {
+  const chars = Array.from(script);
+  const texts: string[] = [];
+  let typed = '';
+  for (const ch of chars) {
+    if (ch === '|') continue;
+    typed += ch;
+    const t = typed.trim();
+    if (t.length >= JUDGE.minChars && t !== texts[texts.length - 1]) texts.push(t);
+  }
+  const noul = (a: JudgeOk['answers'][string] | undefined) =>
+    a && a.type === 'noul' ? Math.round(a.noul * 100) / 100 : null;
+  const rows: unknown[] = new Array(texts.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < texts.length) {
+      const i = next++;
+      const started = Date.now();
+      try {
+        const out = await runDecision(
+          JUDGE.model,
+          { state: { situation: JUDGE.situation, message: texts[i] }, questions: JUDGE.questions },
+          signal,
+        );
+        const emo = out.answers.emotion;
+        const probs = emo && emo.type === 'choice' ? emo.probabilities : {};
+        const top = Object.entries(probs).sort((a, b) => b[1] - a[1])[0] ?? ['?', 0];
+        rows[i] = {
+          text: texts[i],
+          top: top[0],
+          p: Math.round(top[1] * 100) / 100,
+          ban: noul(out.answers.banmal),
+          spell: noul(out.answers.spelling),
+          happy: Math.round((probs.happy ?? 0) * 100) / 100,
+          angry: Math.round((probs.angry ?? 0) * 100) / 100,
+          surp: Math.round((probs.surprised ?? 0) * 100) / 100,
+          ms: Date.now() - started,
+        };
+      } catch (err) {
+        rows[i] = { text: texts[i], error: String(err) };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, worker));
+  return new Response(JSON.stringify({ ok: true, rows }), {
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+  });
 }
 
 async function judge(text: string, signal: AbortSignal): Promise<Response> {
