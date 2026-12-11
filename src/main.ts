@@ -38,7 +38,7 @@ import { ExpressionDirector } from './expression/ExpressionDirector';
 import { addSignalFolder } from './debugSignals';
 import { shellSkinCheck } from './face/shellCheck';
 import { JudgeClient, httpTransport, mockTransport } from './judge/JudgeClient';
-import { answersToSignals } from './judge/signals';
+import { SignalGate, answersToSignals, endsSentence } from './judge/signals';
 import { createJudgeDebug } from './judge/judgeDebug';
 import type { MockMode } from './judge/mock';
 import { DEMOS, playDemo } from './judge/demo';
@@ -163,8 +163,14 @@ loadModel(model.url, stage.renderer)
     const judge = new JudgeClient(mockMode ? mockTransport(mockMode) : httpTransport, mockMode);
     const d = director;
     judge.onTyping = (typing) => (d.typing = typing);
-    judge.onResult = (result) => d.setSignals(answersToSignals(result.answers));
-    judge.onEmpty = () => d.resetSignals();
+    // Rude-looking fragments mid-sentence don't count until the sentence ends (SENTENCE_GATE).
+    const gate = new SignalGate();
+    judge.onResult = (result, info) =>
+      d.setSignals(gate.apply(answersToSignals(result.answers), info.final || endsSentence(info.text)));
+    judge.onEmpty = () => {
+      gate.reset();
+      d.resetSignals();
+    };
     if (!landmarkMode) {
       const box = createMessageInput({ onInput: (text) => judge.input(text), onBlur: () => judge.blur() });
       if (debug) createJudgeDebug(judge, d);

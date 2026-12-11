@@ -91,7 +91,8 @@ export class JudgeClient {
 
   /** Face hooks (set by main.ts). */
   onTyping: (typing: boolean) => void = () => {};
-  onResult: (result: JudgeOk) => void = () => {};
+  /** text = the judged sentence; final = typing had stopped on it (the final judgement). */
+  onResult: (result: JudgeOk, info: { text: string; final: boolean }) => void = () => {};
   onEmpty: () => void = () => {};
 
   private listeners = new Set<(v: JudgeView) => void>();
@@ -199,10 +200,10 @@ export class JudgeClient {
     }
   }
 
-  private apply(text: string, result: JudgeOk, fromCache: boolean): void {
+  private apply(text: string, result: JudgeOk, fromCache: boolean, final: boolean): void {
     Object.assign(this.view, { result, resultText: text, fromCache, error: null });
     if (this.view.phase !== 'typing') this.view.phase = 'done';
-    this.onResult(result);
+    this.onResult(result, { text, final });
   }
 
   /** Judge `raw` now if possible; final = typing has stopped (may abort a stale request). */
@@ -222,7 +223,7 @@ export class JudgeClient {
       this.view.cacheHits++;
       if (final) this.view.phase = 'done';
       this.view.rttMs = 0;
-      this.apply(text, hit, true);
+      this.apply(text, hit, true, final);
       this.emit();
       return;
     }
@@ -270,7 +271,7 @@ export class JudgeClient {
       this.cache.set(text, result);
       if (this.cache.size > JUDGE.cacheSize) this.cache.delete(this.cache.keys().next().value!);
       if (final) this.view.phase = 'done';
-      this.apply(text, result, false);
+      this.apply(text, result, false, final);
     } else {
       if (result.error === 'quota') {
         this.markQuota();

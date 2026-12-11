@@ -751,6 +751,22 @@ export const EMOTION_BLEND = {
   intensitySettle: 0.4,
 };
 
+/**
+ * Mid-typing fragments often look rude before they are finished ("실장님, 걱정해" → "걱정해 주신"),
+ * so these signals may only rise on a judgement of a finished sentence: text ending in one of
+ * `ends`, or the final judgement after typing stopped. They may fall at any time. When an emotion
+ * is held down, its freed probability goes to the other emotions in proportion.
+ */
+export const SENTENCE_GATE = { ends: '.!?…~\n', signals: ['banmal', 'angry'] as SignalName[] };
+
+/**
+ * A typo the judge is sure about makes 훈장님 dumbfounded, never angry: once `spelling` passes
+ * `from`, the emotion probabilities are pulled toward surprised by m = weight·(spelling − from)/(1 − from)
+ * (p' = (1 − m)·p + m·[surprised]). The model alone often still answers "happy" for a polite
+ * message with a funny typo, which would put a smile under the dumbfounded event pose.
+ */
+export const SPELLING_SURPRISE = { from: 0.5, weight: 1 };
+
 /** The instant the top emotion changes: a 0.15 s pop (brows flick up, eyes widen). */
 export const EMOTION_POP = {
   duration: 0.15,

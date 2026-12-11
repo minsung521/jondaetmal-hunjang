@@ -95,11 +95,11 @@ export function startScriptMode(opts: {
 
   // Judgement arrival per pause text.
   const prevResult = judge.onResult;
-  judge.onResult = (result) => {
-    prevResult(result);
+  judge.onResult = (result, info) => {
+    prevResult(result, info);
     const now = performance.now();
     for (const t of timings) {
-      if (t.answer === undefined && judge.view.text === t.text.trim()) t.answer = (now - t.tChar) / 1000;
+      if (t.answer === undefined && info.text === t.text.trim()) t.answer = (now - t.tChar) / 1000;
     }
   };
 

@@ -5,8 +5,9 @@
 // talks to the model provider: the questions come from src/config.ts (JUDGE) and the
 // credentials from the environment, both only here. Signals are worked out in the browser (src/judge/signals.ts)
 // so ?debug can show the raw answers.
-import { JUDGE, SCRIPTS, scriptPauses, scriptPrefix } from '../src/config.js';
-import type { JudgeFail, JudgeOk } from '../src/judge/types.js';
+import { JUDGE, SCRIPTS, scriptPauses, scriptPrefix, type JudgeQuestion } from '../src/config.js';
+import type { JudgeAnswer, JudgeFail, JudgeOk } from '../src/judge/types.js';
+import { JUDGE_VARIANTS } from './_lib/variants.js';
 import { DecisionError, runDecision } from './_lib/decisionModel.js';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -44,45 +45,63 @@ export default {
 };
 
 /**
- * GET /api/judge?probe=<key>: judges one fixed sentence with the real model (to check scripts
- * and measure input tokens without the page). Preview deployments only, fixed text only:
- *   <key> = a JUDGE.probes key, or script:<id>:<n> = SCRIPTS[id] as shown at its n-th pause.
+ * GET /api/judge?probe=… (preview deployments only; 405 in production):
+ *   <key>                 a JUDGE.probes sentence → the full answer (input-token count etc.)
+ *   script:<id>:<n>       SCRIPTS[id] as shown at its n-th pause → the full answer
+ *   points:<id>           every pause of SCRIPTS[id] → one short row each
+ *   trace:<id>            every typed prefix of SCRIPTS[id] (one syllable at a time) → short rows
+ *   say | points | trace  the same for `t=<text>` (pauses marked with |)
+ *   &v=<key>              ask a candidate rewording from api/_lib/variants.ts instead
  */
 function probe(request: Request): Promise<Response> {
-  const key = new URL(request.url).searchParams.get('probe') ?? '';
-  const trace = /^trace:([0-9A-Za-z]+)$/.exec(key);
-  if (trace && Object.hasOwn(SCRIPTS, trace[1]) && process.env.VERCEL_ENV !== 'production') {
-    return traceScript(SCRIPTS[trace[1]], request.signal);
+  const params = new URL(request.url).searchParams;
+  const key = params.get('probe') ?? '';
+  const v = params.get('v');
+  if (process.env.VERCEL_ENV === 'production') return Promise.resolve(fail('bad_request', 'POST만 받아요.', 405));
+  const questions = v && Object.hasOwn(JUDGE_VARIANTS, v) ? { ...JUDGE.questions, ...JUDGE_VARIANTS[v] } : JUDGE.questions;
+
+  const own = /^(points|trace):([0-9A-Za-z]+)$/.exec(key);
+  const free = /^(say|points|trace)$/.exec(key);
+  if (own || free) {
+    const script = own ? (Object.hasOwn(SCRIPTS, own[2]) ? SCRIPTS[own[2]] : '') : (params.get('t') ?? '');
+    const mode = (own ?? free)![1];
+    if (!script || script.length > JUDGE.maxChars) return Promise.resolve(fail('bad_request', 'script/t가 필요해요.', 400));
+    return shortRows(mode === 'say' ? [script.trim()] : mode === 'points' ? pauseTexts(script) : typedTexts(script), questions, request.signal);
   }
+
   let text: string | undefined = Object.hasOwn(JUDGE.probes, key) ? JUDGE.probes[key] : undefined;
   const m = /^script:([0-9A-Za-z]+):(\d+)$/.exec(key);
   if (m && Object.hasOwn(SCRIPTS, m[1])) {
     const n = Number(m[2]);
     if (n >= 1 && n <= scriptPauses(SCRIPTS[m[1]])) text = scriptPrefix(SCRIPTS[m[1]], n);
   }
-  if (process.env.VERCEL_ENV === 'production' || !text) {
-    return Promise.resolve(fail('bad_request', 'POST만 받아요.', 405));
-  }
-  return judge(text, request.signal);
+  if (!text) return Promise.resolve(fail('bad_request', 'POST만 받아요.', 405));
+  return judge(text, request.signal, questions);
 }
 
-/**
- * GET /api/judge?probe=trace:<id> (preview only): judges every prefix of SCRIPTS[id] as it
- * appears while being typed (one syllable at a time) and returns one short row per prefix, so a
- * script can be checked for fragments that look rude before the sentence is finished.
- */
-async function traceScript(script: string, signal: AbortSignal): Promise<Response> {
-  const chars = Array.from(script);
+/** The text at each | pause of a script. */
+function pauseTexts(script: string): string[] {
+  const n = Math.max(1, scriptPauses(script));
+  return Array.from({ length: n }, (_, i) => scriptPrefix(script, i + 1).trim());
+}
+
+/** Every distinct prefix of a script as it appears while typed one syllable at a time. */
+function typedTexts(script: string): string[] {
   const texts: string[] = [];
   let typed = '';
-  for (const ch of chars) {
+  for (const ch of Array.from(script)) {
     if (ch === '|') continue;
     typed += ch;
     const t = typed.trim();
     if (t.length >= JUDGE.minChars && t !== texts[texts.length - 1]) texts.push(t);
   }
-  const noul = (a: JudgeOk['answers'][string] | undefined) =>
-    a && a.type === 'noul' ? Math.round(a.noul * 100) / 100 : null;
+  return texts;
+}
+
+/** Judges each text (4 at a time) and returns one short row per text. */
+async function shortRows(texts: string[], questions: Record<string, JudgeQuestion>, signal: AbortSignal): Promise<Response> {
+  const r2 = (x: number) => Math.round(x * 100) / 100;
+  const noul = (a: JudgeAnswer | undefined) => (a && a.type === 'noul' ? r2(a.noul) : null);
   const rows: unknown[] = new Array(texts.length);
   let next = 0;
   const worker = async () => {
@@ -92,21 +111,21 @@ async function traceScript(script: string, signal: AbortSignal): Promise<Respons
       try {
         const out = await runDecision(
           JUDGE.model,
-          { state: { situation: JUDGE.situation, message: texts[i] }, questions: JUDGE.questions },
+          { state: { situation: JUDGE.situation, message: texts[i] }, questions },
           signal,
         );
         const emo = out.answers.emotion;
-        const probs = emo && emo.type === 'choice' ? emo.probabilities : {};
+        const probs: Record<string, number> = emo && emo.type === 'choice' ? (emo.probabilities ?? {}) : {};
         const top = Object.entries(probs).sort((a, b) => b[1] - a[1])[0] ?? ['?', 0];
         rows[i] = {
           text: texts[i],
           top: top[0],
-          p: Math.round(top[1] * 100) / 100,
+          p: r2(top[1]),
           ban: noul(out.answers.banmal),
           spell: noul(out.answers.spelling),
-          happy: Math.round((probs.happy ?? 0) * 100) / 100,
-          angry: Math.round((probs.angry ?? 0) * 100) / 100,
-          surp: Math.round((probs.surprised ?? 0) * 100) / 100,
+          happy: r2(probs.happy ?? 0),
+          angry: r2(probs.angry ?? 0),
+          surp: r2(probs.surprised ?? 0),
           ms: Date.now() - started,
         };
       } catch (err) {
@@ -120,12 +139,16 @@ async function traceScript(script: string, signal: AbortSignal): Promise<Respons
   });
 }
 
-async function judge(text: string, signal: AbortSignal): Promise<Response> {
+async function judge(
+  text: string,
+  signal: AbortSignal,
+  questions: Record<string, JudgeQuestion> = JUDGE.questions,
+): Promise<Response> {
   const message = text.trim();
   if (message.length < JUDGE.minChars) return fail('bad_request', `${JUDGE.minChars}자 이상이어야 해요.`, 400);
   if (message.length > JUDGE.maxChars) return fail('bad_request', `${JUDGE.maxChars}자까지만 받아요.`, 400);
 
-  const input = { state: { situation: JUDGE.situation, message }, questions: JUDGE.questions };
+  const input = { state: { situation: JUDGE.situation, message }, questions };
   const started = Date.now();
   let retries = 0;
   for (;;) {
