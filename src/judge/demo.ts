@@ -4,7 +4,7 @@
 // for any typed prefix, the longest keyframe that the text starts with. They are hand-written
 // to show the mechanism (how a reading of the sentence shifts as it is typed), not the real
 // model's output.
-import { SCRIPTS, type Emotion } from '../config';
+import { SCRIPTS, scriptPrefix, type Emotion } from '../config';
 
 export interface DemoKeyframe {
   /** Applies once the typed text starts with this. */
@@ -76,15 +76,43 @@ export const DEMOS: Record<string, Demo> = {
 };
 
 // ?script&mock: the recording takes. Fixed answers that play the intended flow of each script
-// (not the real model's answers): they change only at the pauses, so every take is the same.
+// (not the real model's answers), the same on every take:
+//   all      calm until the first word (교수님 / 교수님, / 실장님, / 장인어른, / 할머니,) is on
+//            screen, then 흐뭇 creeps in (intensity 1 → 2) up to the character before the first pause
 //   1A/1Ab  지루해… 반말 경악·노여움 → 없었습니다. 흐뭇·끄덕 → 감사합니다! 흐뭇 유지
 //   1B/1Bb  싫어… 반말 경악·노여움 → 하겠습니다 흐뭇 (1Bb: → 교수님! 흐뭇 유지)
-//   2A/2B/2C 앞부분 흐뭇 → 맞춤법 경악, 어이없는 놀람 유지
-// Each script starts on a calm keyframe at its first character, so no prefix falls through to
-// the crude string rules in mock.ts. The answer arrives SCRIPT.mockLatencyMs after the pause.
+//   2A/2B/2C 흐뭇이 첫 멈춤에서 가장 커짐(끄덕) → 맞춤법 경악, 어이없는 놀람 유지
+// The calm keyframe at the first character keeps every prefix off the crude string rules in
+// mock.ts. At a pause the answer arrives SCRIPT.mockLatencyMs after its last character.
 const S = (id: string) => SCRIPTS[id].replaceAll('|', '');
 const calm = (text: string, politeness = 2.6) =>
   at(text, text[0], { emotion: { neutral: 0.82, happy: 0.1, sad: 0.04, angry: 0.04 }, intensity: 1, politeness, banmal: 0.05 });
+/** 흐뭇 creeping in: happy and intensity at the first word and just before the first pause. */
+const WARM = { happy: [0.2, 0.48], intensity: [1, 2] };
+/**
+ * One keyframe per character from the end of `first` to the character before the first pause of
+ * script `id`, rising linearly. happy stays under the 흐뭇 nod's trigger (SIGNAL_RULES, 0.5), so
+ * the nod waits for the first pause.
+ */
+function warmUp(id: string, first: string, politeness: number): DemoKeyframe[] {
+  const text = S(id);
+  const from = first.length;
+  const to = scriptPrefix(SCRIPTS[id], 1).length - 1;
+  if (!text.startsWith(first) || to <= from) throw new Error(`warm-up does not fit script ${id}`);
+  const out: DemoKeyframe[] = [];
+  for (let n = from; n <= to; n++) {
+    const t = (n - from) / (to - from);
+    const happy = WARM.happy[0] + (WARM.happy[1] - WARM.happy[0]) * t;
+    out.push({
+      upTo: text.slice(0, n),
+      emotion: { happy, neutral: 0.94 - happy, sad: 0.02, angry: 0.02, surprised: 0.02 },
+      intensity: WARM.intensity[0] + (WARM.intensity[1] - WARM.intensity[0]) * t,
+      politeness,
+      banmal: 0.04,
+    });
+  }
+  return out;
+}
 const banmalShock: Omit<DemoKeyframe, 'upTo'> = {
   emotion: { angry: 0.88, surprised: 0.05, sad: 0.04, neutral: 0.03 },
   intensity: 3.2,
@@ -109,7 +137,8 @@ export const SCRIPT_MOCKS: Demo[] = [
     label: id,
     text: S(id),
     keyframes: [
-      calm(S(id)),
+      calm(S(id), 3),
+      ...warmUp(id, '교수님', 3),
       at(S(id), '지루해…', banmalShock),
       at(S(id), '없었습니다.', pleased(3.6)),
       at(S(id), '감사합니다!', pleased(3.9, 0.92)),
@@ -119,7 +148,8 @@ export const SCRIPT_MOCKS: Demo[] = [
     label: id,
     text: S(id),
     keyframes: [
-      calm(S(id)),
+      calm(S(id), 3),
+      ...warmUp(id, '교수님,', 3),
       at(S(id), '싫어…', banmalShock),
       at(S(id), '하겠습니다', pleased(3.5)),
       ...(id === '1Bb' ? [at(S(id), '교수님!', pleased(3.9, 0.92))] : []),
@@ -128,17 +158,27 @@ export const SCRIPT_MOCKS: Demo[] = [
   {
     label: '2A',
     text: S('2A'),
-    keyframes: [calm(S('2A'), 3.2), at(S('2A'), '덕분에', pleased(3.6)), at(S('2A'), '낳았습니다.', typoShock)],
+    keyframes: [calm(S('2A'), 3.2), ...warmUp('2A', '실장님,', 3.3), at(S('2A'), '덕분에', pleased(3.6)), at(S('2A'), '낳았습니다.', typoShock)],
   },
   {
     label: '2B',
     text: S('2B'),
-    keyframes: [calm(S('2B'), 3.2), at(S('2B'), '배우겠습니다.', pleased(3.7)), at(S('2B'), '무뇌한이라서요!', typoShock)],
+    keyframes: [
+      calm(S('2B'), 3.2),
+      ...warmUp('2B', '장인어른,', 3.3),
+      at(S('2B'), '배우겠습니다.', pleased(3.7)),
+      at(S('2B'), '무뇌한이라서요!', typoShock),
+    ],
   },
   {
     label: '2C',
     text: S('2C'),
-    keyframes: [calm(S('2C'), 3.2), at(S('2C'), '조심하세요!', pleased(3.7)), at(S('2C'), '심하대요', typoShock)],
+    keyframes: [
+      calm(S('2C'), 3.2),
+      ...warmUp('2C', '할머니,', 3.3),
+      at(S('2C'), '조심하세요!', pleased(3.7)),
+      at(S('2C'), '심하대요', typoShock),
+    ],
   },
 ];
 
