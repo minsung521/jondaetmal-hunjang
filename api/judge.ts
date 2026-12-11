@@ -51,6 +51,7 @@ export default {
  *   points:<id>           every pause of SCRIPTS[id] → one short row each
  *   trace:<id>            every typed prefix of SCRIPTS[id] (one syllable at a time) → short rows
  *   say | points | trace  the same for `t=<text>` (pauses marked with |)
+ *   eval                  the evaluation set (src/data/jev-eval.json) → short rows + expectations
  *   &v=<key>              ask a candidate rewording from api/_lib/variants.ts instead
  */
 function probe(request: Request): Promise<Response> {
@@ -60,6 +61,7 @@ function probe(request: Request): Promise<Response> {
   if (process.env.VERCEL_ENV === 'production') return Promise.resolve(fail('bad_request', 'POST만 받아요.', 405));
   const questions = v && Object.hasOwn(JUDGE_VARIANTS, v) ? { ...JUDGE.questions, ...JUDGE_VARIANTS[v] } : JUDGE.questions;
 
+  if (key === 'eval') return evalRows(questions, request.signal);
   const own = /^(points|trace):([0-9A-Za-z]+)$/.exec(key);
   const free = /^(say|points|trace)$/.exec(key);
   if (own || free) {
@@ -77,6 +79,22 @@ function probe(request: Request): Promise<Response> {
   }
   if (!text) return Promise.resolve(fail('bad_request', 'POST만 받아요.', 405));
   return judge(text, request.signal, questions);
+}
+
+/** The evaluation set, loaded only here so a problem with it cannot break the judge itself. */
+async function evalRows(questions: Record<string, JudgeQuestion>, signal: AbortSignal): Promise<Response> {
+  try {
+    const mod = await import('../src/data/jev-eval.json', { with: { type: 'json' } });
+    const examples = mod.default.examples as { id: string; text: string; expect: Record<string, unknown> }[];
+    return await shortRows(
+      examples.map((e) => e.text),
+      questions,
+      signal,
+      examples.map((e) => ({ id: e.id, expect: e.expect })),
+    );
+  } catch (err) {
+    return fail('config', `평가 세트를 못 읽었어요: ${String(err)}`, 500);
+  }
 }
 
 /** The text at each | pause of a script. */
@@ -99,7 +117,12 @@ function typedTexts(script: string): string[] {
 }
 
 /** Judges each text (4 at a time) and returns one short row per text. */
-async function shortRows(texts: string[], questions: Record<string, JudgeQuestion>, signal: AbortSignal): Promise<Response> {
+async function shortRows(
+  texts: string[],
+  questions: Record<string, JudgeQuestion>,
+  signal: AbortSignal,
+  extra?: Record<string, unknown>[],
+): Promise<Response> {
   const r2 = (x: number) => Math.round(x * 100) / 100;
   const noul = (a: JudgeAnswer | undefined) => (a && a.type === 'noul' ? r2(a.noul) : null);
   const rows: unknown[] = new Array(texts.length);
@@ -118,6 +141,7 @@ async function shortRows(texts: string[], questions: Record<string, JudgeQuestio
         const probs: Record<string, number> = emo && emo.type === 'choice' ? (emo.probabilities ?? {}) : {};
         const top = Object.entries(probs).sort((a, b) => b[1] - a[1])[0] ?? ['?', 0];
         rows[i] = {
+          ...extra?.[i],
           text: texts[i],
           top: top[0],
           p: r2(top[1]),
@@ -126,6 +150,7 @@ async function shortRows(texts: string[], questions: Record<string, JudgeQuestio
           happy: r2(probs.happy ?? 0),
           angry: r2(probs.angry ?? 0),
           surp: r2(probs.surprised ?? 0),
+          ...(extra ? { wh: noul(out.answers.wrongHonorific), ap: noul(out.answers.apjonbeop) } : {}),
           ms: Date.now() - started,
         };
       } catch (err) {
