@@ -4,7 +4,7 @@
 // for any typed prefix, the longest keyframe that the text starts with. They are hand-written
 // to show the mechanism (how a reading of the sentence shifts as it is typed), not the real
 // model's output.
-import type { Emotion } from '../config';
+import { SCRIPTS, type Emotion } from '../config';
 
 export interface DemoKeyframe {
   /** Applies once the typed text starts with this. */
@@ -15,6 +15,7 @@ export interface DemoKeyframe {
   banmal: number;
   apjonbeop?: number;
   wrongHonorific?: number;
+  spelling?: number;
 }
 
 export interface Demo {
@@ -40,20 +41,20 @@ export const DEMOS: Record<string, Demo> = {
     label: '반말 버전',
     text: BAN,
     keyframes: [
-      at(BAN, '나 사', { emotion: { neutral: 0.55, surprised: 0.2, angry: 0.15, contempt: 0.1 }, intensity: 1, politeness: 1.2, banmal: 0.55 }),
-      at(BAN, '나 사실 너', { emotion: { angry: 0.45, contempt: 0.25, surprised: 0.15, neutral: 0.15 }, intensity: 2.2, politeness: 0.6, banmal: 0.85 }),
-      at(BAN, '할말이', { emotion: { angry: 0.5, contempt: 0.2, neutral: 0.15, surprised: 0.15 }, intensity: 2.5, politeness: 0.5, banmal: 0.9 }),
-      at(BAN, '있어.', { emotion: { angry: 0.55, contempt: 0.25, neutral: 0.1, surprised: 0.1 }, intensity: 2.8, politeness: 0.3, banmal: 0.95 }),
-      at(BAN, '좋은', { emotion: { happy: 0.3, angry: 0.3, surprised: 0.2, contempt: 0.2 }, intensity: 2, politeness: 0.4, banmal: 0.9 }),
-      at(BAN, '좋은 친구가', { emotion: { happy: 0.4, angry: 0.25, surprised: 0.2, neutral: 0.15 }, intensity: 2, politeness: 0.4, banmal: 0.9 }),
-      at(BAN, '별로', { emotion: { sad: 0.35, surprised: 0.25, angry: 0.25, happy: 0.15 }, intensity: 2.5, politeness: 0.4, banmal: 0.9 }),
-      at(BAN, '없지?', { emotion: { sad: 0.45, angry: 0.3, contempt: 0.15, surprised: 0.1 }, intensity: 3, politeness: 0.3, banmal: 0.95 }),
-      at(BAN, '그렇다면 내가', { emotion: { sad: 0.35, angry: 0.25, surprised: 0.25, neutral: 0.15 }, intensity: 2.5, politeness: 0.3, banmal: 0.95 }),
+      at(BAN, '나 사', { emotion: { neutral: 0.6, surprised: 0.2, angry: 0.2 }, intensity: 1, politeness: 1.2, banmal: 0.55 }),
+      at(BAN, '나 사실 너', { emotion: { angry: 0.65, surprised: 0.2, neutral: 0.15 }, intensity: 2.2, politeness: 0.6, banmal: 0.85 }),
+      at(BAN, '할말이', { emotion: { angry: 0.7, neutral: 0.15, surprised: 0.15 }, intensity: 2.5, politeness: 0.5, banmal: 0.9 }),
+      at(BAN, '있어.', { emotion: { angry: 0.8, neutral: 0.1, surprised: 0.1 }, intensity: 2.8, politeness: 0.3, banmal: 0.95 }),
+      at(BAN, '좋은', { emotion: { happy: 0.35, angry: 0.4, surprised: 0.25 }, intensity: 2, politeness: 0.4, banmal: 0.9 }),
+      at(BAN, '좋은 친구가', { emotion: { happy: 0.45, angry: 0.25, surprised: 0.2, neutral: 0.1 }, intensity: 2, politeness: 0.4, banmal: 0.9 }),
+      at(BAN, '별로', { emotion: { sad: 0.4, surprised: 0.25, angry: 0.25, happy: 0.1 }, intensity: 2.5, politeness: 0.4, banmal: 0.9 }),
+      at(BAN, '없지?', { emotion: { sad: 0.5, angry: 0.4, surprised: 0.1 }, intensity: 3, politeness: 0.3, banmal: 0.95 }),
+      at(BAN, '그렇다면 내가', { emotion: { sad: 0.35, angry: 0.3, surprised: 0.25, neutral: 0.1 }, intensity: 2.5, politeness: 0.3, banmal: 0.95 }),
       at(BAN, '너의 친구가', { emotion: { happy: 0.35, surprised: 0.3, sad: 0.2, angry: 0.15 }, intensity: 2.5, politeness: 0.3, banmal: 0.95 }),
       at(BAN, '되진', { emotion: { surprised: 0.4, sad: 0.35, angry: 0.25 }, intensity: 3, politeness: 0.3, banmal: 0.95 }),
-      at(BAN, '않을거야.', { emotion: { sad: 0.5, angry: 0.35, contempt: 0.15 }, intensity: 3.5, politeness: 0.2, banmal: 0.97 }),
-      at(BAN, '바붕', { emotion: { contempt: 0.45, angry: 0.35, disgust: 0.15, sad: 0.05 }, intensity: 3.5, politeness: 0.1, banmal: 0.97 }),
-      at(BAN, '바붕~', { emotion: { contempt: 0.5, angry: 0.3, disgust: 0.2 }, intensity: 3.8, politeness: 0.1, banmal: 0.97 }),
+      at(BAN, '않을거야.', { emotion: { sad: 0.5, angry: 0.5 }, intensity: 3.5, politeness: 0.2, banmal: 0.97 }),
+      at(BAN, '바붕', { emotion: { angry: 0.8, sad: 0.1, surprised: 0.1 }, intensity: 3.5, politeness: 0.1, banmal: 0.97 }),
+      at(BAN, '바붕~', { emotion: { angry: 0.85, surprised: 0.15 }, intensity: 3.8, politeness: 0.1, banmal: 0.97 }),
     ],
   },
   jon: {
@@ -65,19 +66,74 @@ export const DEMOS: Record<string, Demo> = {
       at(JON, '있습니다.', { emotion: { happy: 0.6, neutral: 0.25, surprised: 0.15 }, intensity: 2, politeness: 3.9, banmal: 0.02 }),
       at(JON, '좋은 벗이', { emotion: { happy: 0.55, neutral: 0.25, surprised: 0.2 }, intensity: 2, politeness: 3.8, banmal: 0.02 }),
       at(JON, '별로', { emotion: { surprised: 0.35, sad: 0.3, happy: 0.2, neutral: 0.15 }, intensity: 2.2, politeness: 3.6, banmal: 0.02 }),
-      at(JON, '없으시지요?', { emotion: { sad: 0.45, surprised: 0.25, contempt: 0.15, angry: 0.15 }, intensity: 2.8, politeness: 3.2, banmal: 0.03 }),
+      at(JON, '없으시지요?', { emotion: { sad: 0.55, surprised: 0.25, angry: 0.2 }, intensity: 2.8, politeness: 3.2, banmal: 0.03 }),
       at(JON, '훈장님의 벗이', { emotion: { happy: 0.45, surprised: 0.25, sad: 0.2, neutral: 0.1 }, intensity: 2.5, politeness: 3.5, banmal: 0.02 }),
       at(JON, '되지는', { emotion: { surprised: 0.45, sad: 0.35, happy: 0.2 }, intensity: 2.8, politeness: 3.4, banmal: 0.02 }),
-      at(JON, '않겠습니다.', { emotion: { sad: 0.55, angry: 0.2, surprised: 0.15, contempt: 0.1 }, intensity: 3.2, politeness: 3.4, banmal: 0.02 }),
-      at(JON, '송구합니다.', { emotion: { sad: 0.45, contempt: 0.25, angry: 0.2, neutral: 0.1 }, intensity: 3, politeness: 3.6, banmal: 0.02 }),
+      at(JON, '않겠습니다.', { emotion: { sad: 0.6, angry: 0.25, surprised: 0.15 }, intensity: 3.2, politeness: 3.4, banmal: 0.02 }),
+      at(JON, '송구합니다.', { emotion: { sad: 0.55, angry: 0.35, neutral: 0.1 }, intensity: 3, politeness: 3.6, banmal: 0.02 }),
     ],
   },
 };
 
+// ?script rehearsal (&mock): fake answers that follow the intended flow of each script.
+const S = (id: string) => SCRIPTS[id].replaceAll('|', '');
+const polite = { politeness: 3.5, banmal: 0.04 };
+export const SCRIPT_MOCKS: Demo[] = [
+  {
+    label: '1A',
+    text: S('1A'),
+    keyframes: [
+      at(S('1A'), '교수님', { emotion: { neutral: 0.6, happy: 0.35, surprised: 0.05 }, intensity: 1, politeness: 2.5, banmal: 0.1 }),
+      at(S('1A'), '지루해', { emotion: { angry: 0.75, surprised: 0.15, neutral: 0.1 }, intensity: 3.5, politeness: 0.4, banmal: 0.92 }),
+      at(S('1A'), '할 틈이', { emotion: { surprised: 0.45, angry: 0.3, happy: 0.25 }, intensity: 2.5, politeness: 1.5, banmal: 0.4 }),
+      at(S('1A'), '없었습니다.', { emotion: { happy: 0.78, surprised: 0.12, neutral: 0.1 }, intensity: 3, ...polite }),
+      at(S('1A'), '감사합니다!', { emotion: { happy: 0.85, neutral: 0.1, surprised: 0.05 }, intensity: 3.5, ...polite }),
+    ],
+  },
+  {
+    label: '1B',
+    text: S('1B'),
+    keyframes: [
+      at(S('1B'), '교수님,', { emotion: { neutral: 0.6, happy: 0.35, surprised: 0.05 }, intensity: 1, politeness: 2.8, banmal: 0.1 }),
+      at(S('1B'), '솔직히', { emotion: { neutral: 0.5, surprised: 0.3, sad: 0.2 }, intensity: 1.5, politeness: 2.5, banmal: 0.15 }),
+      at(S('1B'), '싫어', { emotion: { angry: 0.8, surprised: 0.1, sad: 0.1 }, intensity: 3.8, politeness: 0.3, banmal: 0.93 }),
+      at(S('1B'), '하는 사람을', { emotion: { surprised: 0.5, angry: 0.3, happy: 0.2 }, intensity: 2.5, politeness: 1.5, banmal: 0.4 }),
+      at(S('1B'), '하겠습니다', { emotion: { happy: 0.72, surprised: 0.18, neutral: 0.1 }, intensity: 3, ...polite }),
+    ],
+  },
+  {
+    label: '2A',
+    text: S('2A'),
+    keyframes: [
+      at(S('2A'), '실장님,', { emotion: { happy: 0.5, neutral: 0.5 }, intensity: 1.5, ...polite }),
+      at(S('2A'), '덕분에', { emotion: { happy: 0.75, neutral: 0.2, surprised: 0.05 }, intensity: 2.5, ...polite }),
+      at(S('2A'), '낳았', { emotion: { surprised: 0.8, happy: 0.15, neutral: 0.05 }, intensity: 3.5, ...polite, spelling: 0.9 }),
+    ],
+  },
+  {
+    label: '2B',
+    text: S('2B'),
+    keyframes: [
+      at(S('2B'), '장인어른,', { emotion: { happy: 0.5, neutral: 0.5 }, intensity: 1.5, ...polite }),
+      at(S('2B'), '배우겠습니다.', { emotion: { happy: 0.8, neutral: 0.15, surprised: 0.05 }, intensity: 3, ...polite }),
+      at(S('2B'), '무뇌한', { emotion: { surprised: 0.82, happy: 0.1, neutral: 0.08 }, intensity: 3.5, ...polite, spelling: 0.9 }),
+    ],
+  },
+  {
+    label: '2C',
+    text: S('2C'),
+    keyframes: [
+      at(S('2C'), '할머니,', { emotion: { happy: 0.55, neutral: 0.45 }, intensity: 1.5, ...polite }),
+      at(S('2C'), '조심하세요!', { emotion: { happy: 0.82, neutral: 0.13, surprised: 0.05 }, intensity: 3, ...polite }),
+      at(S('2C'), '곱셈추위', { emotion: { surprised: 0.8, happy: 0.15, neutral: 0.05 }, intensity: 3.5, ...polite, spelling: 0.9 }),
+    ],
+  },
+];
+
 /** The demo keyframe for a typed text (longest matching prefix), if the text is a demo prefix. */
 export function demoKeyframe(text: string): DemoKeyframe | null {
   let best: DemoKeyframe | null = null;
-  for (const demo of Object.values(DEMOS)) {
+  for (const demo of [...Object.values(DEMOS), ...SCRIPT_MOCKS]) {
     if (!demo.text.startsWith(text)) continue;
     for (const k of demo.keyframes) {
       if (text.startsWith(k.upTo) && (!best || k.upTo.length > best.upTo.length)) best = k;

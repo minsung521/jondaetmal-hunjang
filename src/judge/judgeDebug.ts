@@ -21,9 +21,6 @@ const EMOTION_KO: Record<Emotion, string> = {
   sad: '서운',
   angry: '노여움',
   surprised: '놀람',
-  fear: '당혹',
-  disgust: '질색',
-  contempt: '경멸',
 };
 
 const LABELS: Record<string, string> = {
@@ -32,6 +29,7 @@ const LABELS: Record<string, string> = {
   banmal: '반말',
   wrongHonorific: '사물 존대',
   apjonbeop: '압존법 위반',
+  spelling: '맞춤법 틀림',
 };
 
 function bar(p: number, max = 1, cls = ''): string {
@@ -146,7 +144,7 @@ export function createJudgeDebug(client: JudgeClient, director: ExpressionDirect
           (emo?.type === 'choice' ? ` · 감정 confidence ${f2(emo.confidence)}` : '')
         : '강도 —';
 
-    $<HTMLTableSectionElement>('.jd-answers tbody').innerHTML = ['politeness', 'banmal', 'wrongHonorific', 'apjonbeop']
+    $<HTMLTableSectionElement>('.jd-answers tbody').innerHTML = ['politeness', 'banmal', 'spelling', 'wrongHonorific', 'apjonbeop']
       .map((id) => `<tr><td>${esc(LABELS[id] ?? id)}</td>${otherCells(r?.answers[id])}</tr>`)
       .join('');
     $<HTMLDivElement>('.jd-meta').innerHTML = r

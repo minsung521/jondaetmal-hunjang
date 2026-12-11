@@ -1,14 +1,14 @@
 // Decision-model answers → ExpressionDirector signals. The face is then made by the director:
 // emotion layer (EMOTION_POSES blended by the emotion probabilities and intensity) plus the
 // lecture events (SIGNAL_RULES).
-//   neutral … contempt = the emotion choice's probability per option (0..1)
+//   neutral … surprised = the emotion choice's probability per option (0..1)
 //   intensity          = probability-weighted level of the 5-step intensity score (0..4)
 //   politeness         = probability-weighted level of the 5-step politeness score (0..4)
-//   banmal, wrongHonorific, apjonbeop = P(yes) of each noul question
+//   banmal, wrongHonorific, apjonbeop, spelling = P(yes) of each noul question
 import { EMOTIONS, type SignalName } from '../config';
 import type { JudgeAnswer } from './types';
 
-export const NOUL_SIGNALS = ['banmal', 'wrongHonorific', 'apjonbeop'] as const;
+export const NOUL_SIGNALS = ['banmal', 'wrongHonorific', 'apjonbeop', 'spelling'] as const;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 

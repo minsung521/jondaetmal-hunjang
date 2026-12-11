@@ -2,7 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>존댓말 훈장님</title>
     <style>
       html, body { margin: 0; height: 100%; background: #e9e4da; overflow: hidden; font-family: system-ui, sans-serif; }
@@ -39,6 +39,18 @@
       .judge-debug .jd-morph .jd-bar { width: 32px; }
       .demo-bar { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 8; }
       .demo-bar button { font: 13px system-ui, sans-serif; padding: 6px 12px; border: 0; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; cursor: pointer; }
+      /* ?script: recording mode — only the face and the message box */
+      body.script-mode #hud, body.script-mode .lil-gui, body.script-mode .judge-debug, body.script-mode .demo-bar { display: none !important; }
+      body.script-mode .msg-bar { bottom: calc(18px + env(safe-area-inset-bottom)); }
+      body.script-mode .msg-input, body.script-mode .msg-count { display: none; }
+      body.script-mode .msg-bar { border-radius: 22px; padding: 10px 16px; align-items: flex-end; }
+      .script-text { flex: 1; min-height: 24px; font: 17px/1.45 system-ui, sans-serif; color: #222; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
+      .script-caret { display: inline-block; width: 2px; height: 1.1em; margin-left: 1px; vertical-align: -0.15em; background: #3b82f6; animation: script-blink 1s steps(1) infinite; }
+      @keyframes script-blink { 50% { opacity: 0; } }
+      .script-tap { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
+      .script-hint { font: 13px system-ui, sans-serif; color: rgba(0,0,0,.35); padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.4); }
+      .script-timing { position: fixed; left: 10px; top: calc(10px + env(safe-area-inset-top)); z-index: 10; font: 11px/1.45 system-ui, sans-serif; color: #fff; background: rgba(0,0,0,.55); padding: 4px 8px; border-radius: 6px; pointer-events: none; }
+      .script-timing:empty { display: none; }
       /* ?debug: keep the message box clear of the lil-gui column on the right */
       body.debug .msg-bar { left: 12px; transform: none; width: min(640px, calc(100vw - 290px)); }
       @media (max-width: 600px) { .judge-debug { max-height: 40vh; bottom: 72px; } body.debug .msg-bar { width: calc(100vw - 24px); } }

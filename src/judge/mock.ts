@@ -21,6 +21,7 @@ interface Guess {
   banmal: number;
   wrongHonorific: number;
   apjonbeop: number;
+  spelling: number;
 }
 
 interface Expect {
@@ -28,6 +29,7 @@ interface Expect {
   banmal: boolean;
   wrongHonorific: boolean;
   apjonbeop: boolean;
+  spelling?: boolean;
   emotion: Emotion[];
 }
 
@@ -73,6 +75,7 @@ function fromExpect(e: Expect): Guess {
     banmal: e.banmal ? 0.86 : 0.07,
     wrongHonorific: e.wrongHonorific ? 0.81 : 0.12,
     apjonbeop: e.apjonbeop ? 0.78 : 0.15,
+    spelling: e.spelling ? 0.85 : 0.06,
   };
 }
 
@@ -87,15 +90,15 @@ function guess(text: string): Guess {
   const flattery = /(최고십|지혜로운|다시없|금과옥조|천하제일|위대하|존경스러|스승은 없)/u.test(s);
   let emotion: Partial<Record<Emotion, number>> = { neutral: 0.7, happy: 0.15, surprised: 0.15 };
   let intensity = 1;
-  if (/(서운|섭섭|슬프|외로|안 볼|헤어|떠나)/u.test(s)) (emotion = { sad: 0.6, neutral: 0.25, angry: 0.15 }), (intensity = 2.5);
-  else if (/(무서|큰일|어떡|걱정|사고|다쳤)/u.test(s)) (emotion = { fear: 0.55, surprised: 0.3, sad: 0.15 }), (intensity = 2.5);
-  else if (/(더러|역겨|토할|똥|침 뱉)/u.test(s)) (emotion = { disgust: 0.6, angry: 0.25, contempt: 0.15 }), (intensity = 3);
-  else if (/(헉|깜짝|정말요\?|진짜요\?|세상에)/u.test(s)) (emotion = { surprised: 0.6, neutral: 0.25, happy: 0.15 }), (intensity = 2.5);
-  else if (banmal) (emotion = { angry: 0.5, contempt: 0.3, neutral: 0.2 }), (intensity = 2.5);
-  else if (frivolous) (emotion = { contempt: 0.5, disgust: 0.2, angry: 0.2, neutral: 0.1 }), (intensity = 2);
-  else if (flattery) (emotion = { contempt: 0.45, happy: 0.35, neutral: 0.2 }), (intensity = 2);
-  else if (wrongHonorific) (emotion = { surprised: 0.35, contempt: 0.35, neutral: 0.3 }), (intensity = 1.5);
-  else if (apjonbeop) (emotion = { neutral: 0.45, contempt: 0.3, happy: 0.25 }), (intensity = 1.5);
+  const spelling = /(낳았|무뇌한|곱셈추위|어의없|금새|됬|몇일|않되|오랫만|희안|설겆이)/u.test(s);
+  if (spelling) (emotion = { surprised: 0.75, happy: 0.15, neutral: 0.1 }), (intensity = 3);
+  else if (/(서운|섭섭|슬프|외로|안 볼|헤어|떠나)/u.test(s)) (emotion = { sad: 0.6, neutral: 0.25, angry: 0.15 }), (intensity = 2.5);
+  else if (/(헉|깜짝|정말요\?|진짜요\?|세상에|무서|큰일)/u.test(s)) (emotion = { surprised: 0.6, neutral: 0.25, happy: 0.15 }), (intensity = 2.5);
+  else if (banmal) (emotion = { angry: 0.7, neutral: 0.2, surprised: 0.1 }), (intensity = 2.5);
+  else if (frivolous) (emotion = { angry: 0.5, surprised: 0.3, neutral: 0.2 }), (intensity = 2);
+  else if (flattery) (emotion = { happy: 0.55, neutral: 0.45 }), (intensity = 2);
+  else if (wrongHonorific) (emotion = { surprised: 0.45, neutral: 0.55 }), (intensity = 1.5);
+  else if (apjonbeop) (emotion = { neutral: 0.55, happy: 0.45 }), (intensity = 1.5);
   else if (politeEnd) (emotion = { happy: 0.6, neutral: 0.4 }), (intensity = 2);
   let politeness = banmal ? 0.3 : /니다|십시오/u.test(tail) ? 3.6 : politeEnd ? 2.7 : 1.5;
   if (frivolous && !banmal) politeness = 1.8;
@@ -106,6 +109,7 @@ function guess(text: string): Guess {
     banmal: banmal ? 0.86 : 0.07,
     wrongHonorific: wrongHonorific ? 0.81 : 0.12,
     apjonbeop: apjonbeop ? 0.78 : 0.15,
+    spelling: spelling ? 0.85 : 0.06,
   };
 }
 
@@ -137,7 +141,7 @@ export async function mockJudge(text: string, signal: AbortSignal, mode: MockMod
   const k = demoKeyframe(t);
   const e = known.get(t);
   const g: Guess = k
-    ? { ...k, apjonbeop: k.apjonbeop ?? 0.05, wrongHonorific: k.wrongHonorific ?? 0.05 }
+    ? { ...k, apjonbeop: k.apjonbeop ?? 0.05, wrongHonorific: k.wrongHonorific ?? 0.05, spelling: k.spelling ?? 0.04 }
     : e
       ? fromExpect(e)
       : guess(t);
@@ -149,10 +153,11 @@ export async function mockJudge(text: string, signal: AbortSignal, mode: MockMod
       banmal: noul(g.banmal),
       wrongHonorific: noul(g.wrongHonorific),
       apjonbeop: noul(g.apjonbeop),
+      spelling: noul(g.spelling),
       emotion: choice(g.emotion),
       intensity: scoreAround(g.intensity, JUDGE.questions.intensity.criteria),
     },
-    usage: { input_tokens: 820 + Math.round(text.length * 1.3), output_tokens: 0 },
+    usage: { input_tokens: 1360 + Math.round(text.length * 0.4), output_tokens: 0 },
     upstreamMs: 150 + slow,
     retries: mode === '429' ? 2 : 0,
   };

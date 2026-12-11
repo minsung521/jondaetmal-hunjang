@@ -11,9 +11,6 @@ const EMOTION_LABELS: Record<Emotion, string> = {
   sad: '서운 sad',
   angry: '노여움 angry',
   surprised: '놀람 surprised',
-  fear: '당혹 fear',
-  disgust: '질색 disgust',
-  contempt: '경멸 contempt',
 };
 
 const LABELS: Record<SignalName, string> = {
@@ -23,14 +20,18 @@ const LABELS: Record<SignalName, string> = {
   banmal: '반말 (이벤트)',
   apjonbeop: '압존법 위반 (이벤트)',
   wrongHonorific: '사물 존대 (이벤트)',
+  spelling: '맞춤법 틀림 (이벤트)',
 };
 
 const PRESETS: { label: string; values: Partial<Record<SignalName, number>> }[] = [
-  ...EMOTIONS.filter((e) => e !== 'neutral').map((e) => ({
-    label: `${EMOTION_LABELS[e]} (강도 3)`,
-    values: { neutral: 0, [e]: 1, intensity: 3 } as Partial<Record<SignalName, number>>,
-  })),
+  ...EMOTIONS.filter((e) => e !== 'neutral').flatMap((e) =>
+    [3, 4].map((i) => ({
+      label: `${EMOTION_LABELS[e]} (강도 ${i})`,
+      values: { neutral: 0, [e]: 1, intensity: i } as Partial<Record<SignalName, number>>,
+    })),
+  ),
   { label: '반말 (경악→노기, 노여움 얼굴 위에)', values: { neutral: 0.2, angry: 0.8, intensity: 3, banmal: 1 } },
+  { label: '맞춤법 (경악→어이없는 놀람)', values: { neutral: 0.2, surprised: 0.8, intensity: 3, spelling: 1 } },
   { label: '압존법 (헛기침→도리질)', values: { apjonbeop: 1 } },
   { label: '사물 존대 (갸웃)', values: { wrongHonorific: 1 } },
 ];

@@ -5,6 +5,7 @@
 //   ?landmarks                                landmark picking tool
 //   ?mock[=429|quota|error]                   fake judge answers (no /api/judge call)
 //   ?demo=ban|jon                             types a reference sentence (implies ?mock)
+//   ?script=1A|1B|2A|2B|2C[&mock][&timing]    recording mode: tap to type a script (real model)
 import * as THREE from 'three';
 import {
   DEFAULT_MODEL,
@@ -15,6 +16,7 @@ import {
   MODELS,
   MORPHS,
   EXPRESSION_DEFAULTS,
+  SCRIPTS,
   type FacePartsParams,
   type ModelExpression,
   type MorphDefs,
@@ -40,12 +42,15 @@ import { answersToSignals } from './judge/signals';
 import { createJudgeDebug } from './judge/judgeDebug';
 import type { MockMode } from './judge/mock';
 import { DEMOS, playDemo } from './judge/demo';
+import { startScriptMode } from './script/scriptMode';
 import { createMessageInput } from './ui/messageInput';
 
 const params = new URLSearchParams(location.search);
 const modelKey = params.get('model') && MODELS[params.get('model')!] ? params.get('model')! : DEFAULT_MODEL;
 const model = MODELS[modelKey];
-const debug = params.has('debug');
+const scriptId = Object.hasOwn(SCRIPTS, params.get('script') ?? '') ? params.get('script')! : null;
+// Recording mode hides every panel, even if ?debug is also in the address.
+const debug = params.has('debug') && !scriptId;
 const landmarkMode = params.has('landmarks');
 const demo = DEMOS[params.get('demo') ?? ''] ?? null;
 const mockParam = params.get('mock');
@@ -163,7 +168,21 @@ loadModel(model.url, stage.renderer)
     if (!landmarkMode) {
       const box = createMessageInput({ onInput: (text) => judge.input(text), onBlur: () => judge.blur() });
       if (debug) createJudgeDebug(judge, d);
-      if (demo) startDemo(box, demo.text, demo.label);
+      if (demo && !scriptId) startDemo(box, demo.text, demo.label);
+      if (scriptId) {
+        gaze.followPointer = false; // a tap must not pull the eyes
+        stage.controls.enabled = false;
+        const timings = startScriptMode({
+          id: scriptId,
+          box,
+          director: d,
+          judge,
+          stage,
+          parts: parts!,
+          timing: params.has('timing'),
+        });
+        (window as unknown as { hunjangScript: unknown }).hunjangScript = timings;
+      }
     }
     // For trying things from the browser console until Jev is connected.
     const skinMesh = rig?.mesh ?? loaded.meshes[0];

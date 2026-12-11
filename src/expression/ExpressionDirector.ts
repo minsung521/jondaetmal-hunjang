@@ -166,6 +166,8 @@ export class ExpressionDirector {
     let gy = 0;
     let gw = 0;
     this.activeRules = [];
+    /** Caps raised by the event phases running now (e.g. 경악 may open the jaw further). */
+    const capRaise = new Map<string, number>();
 
     // 1. Emotion layer.
     const b = this.blend;
@@ -249,6 +251,9 @@ export class ExpressionDirector {
           // A finished last phase with a duration simply stops contributing (until re-armed).
           if (phase.duration === undefined || t < phase.duration) {
             addEvent(phase, a, t, phase.duration);
+            for (const [name, cap] of Object.entries(phase.caps ?? {})) {
+              for (const ch of this.channels(name)) capRaise.set(ch, Math.max(cap, capRaise.get(ch) ?? 0));
+            }
             this.activeRules.push(`${rule.label} [${k + 1}/${phases.length}]`);
           }
           st.t += dt;
@@ -288,6 +293,7 @@ export class ExpressionDirector {
     for (const [name, cap] of Object.entries(ex.caps)) {
       for (const ch of this.channels(name)) caps.set(ch, Math.min(cap, caps.get(ch) ?? Infinity));
     }
+    for (const [ch, raised] of capRaise) if (caps.has(ch)) caps.set(ch, Math.max(caps.get(ch)!, raised));
     const exempt = new Set(ex.exempt.flatMap((n) => this.channels(n)));
     const out: Record<string, number> = {};
     for (const ch of new Set([...this.controlled, ...emotion.keys(), ...events.keys(), ...direct.keys()])) {
@@ -319,12 +325,27 @@ export class ExpressionDirector {
   }
 
   private addMotion(offset: Pose, m: HeadMotion, a: number, t: number, length?: number): void {
+    if (m.kind === 'snap') {
+      // Step response of an underdamped spring: jolts to the amplitude, overshoots, settles;
+      // eases back to 0 over the last 0.25 s of the phase.
+      const zeta = Math.min(m.damping ?? 0.35, 0.99);
+      const w = 2 * Math.PI * m.frequency;
+      const wd = w * Math.sqrt(1 - zeta * zeta);
+      const step = 1 - Math.exp(-zeta * w * t) * (Math.cos(wd * t) + ((zeta * w) / wd) * Math.sin(wd * t));
+      const out = length !== undefined ? Math.min(1, Math.max(0, (length - t) / 0.25)) : 1;
+      offset.pitch += m.amplitude * a * step * out;
+      return;
+    }
     let env = a * Math.exp(-(m.decay ?? 0) * t);
     // Ease in/out so a timed motion does not start or stop with a jump.
-    if (length !== undefined) env *= Math.min(1, t / 0.08) * Math.min(1, Math.max(0, (length - t) / 0.25));
+    const easeIn = m.kind === 'tremble' ? 0.03 : 0.08;
+    if (length !== undefined) env *= Math.min(1, t / easeIn) * Math.min(1, Math.max(0, (length - t) / 0.25));
     const wave = m.amplitude * env * Math.sin(2 * Math.PI * m.frequency * t);
     if (m.kind === 'nod') offset.pitch += wave;
-    else offset.yaw += wave;
+    else if (m.kind === 'tremble') {
+      offset.yaw += wave;
+      offset.roll += m.amplitude * env * 0.6 * Math.sin(2 * Math.PI * m.frequency * 1.31 * t + 1.1);
+    } else offset.yaw += wave;
   }
 
   /** 1 while the lids should be shut, else 0; schedules the next blink. */

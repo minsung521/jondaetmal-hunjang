@@ -5,7 +5,7 @@
 // talks to the model provider: the questions come from src/config.ts (JUDGE) and the
 // credentials from the environment, both only here. Signals are worked out in the browser (src/judge/signals.ts)
 // so ?debug can show the raw answers.
-import { JUDGE } from '../src/config.js';
+import { JUDGE, SCRIPTS, scriptPauses, scriptPrefix } from '../src/config.js';
 import type { JudgeFail, JudgeOk } from '../src/judge/types.js';
 import { DecisionError, runDecision } from './_lib/decisionModel.js';
 
@@ -44,15 +44,22 @@ export default {
 };
 
 /**
- * GET /api/judge?probe=<key>: judges one of the fixed JUDGE.probes sentences, to measure the
- * input tokens of a real call. Preview deployments only, fixed text only.
+ * GET /api/judge?probe=<key>: judges one fixed sentence with the real model (to check scripts
+ * and measure input tokens without the page). Preview deployments only, fixed text only:
+ *   <key> = a JUDGE.probes key, or script:<id>:<n> = SCRIPTS[id] as shown at its n-th pause.
  */
 function probe(request: Request): Promise<Response> {
-  const key = new URL(request.url).searchParams.get('probe');
-  if (process.env.VERCEL_ENV === 'production' || !key || !(key in JUDGE.probes)) {
+  const key = new URL(request.url).searchParams.get('probe') ?? '';
+  let text: string | undefined = Object.hasOwn(JUDGE.probes, key) ? JUDGE.probes[key] : undefined;
+  const m = /^script:([0-9A-Za-z]+):(\d+)$/.exec(key);
+  if (m && Object.hasOwn(SCRIPTS, m[1])) {
+    const n = Number(m[2]);
+    if (n >= 1 && n <= scriptPauses(SCRIPTS[m[1]])) text = scriptPrefix(SCRIPTS[m[1]], n);
+  }
+  if (process.env.VERCEL_ENV === 'production' || !text) {
     return Promise.resolve(fail('bad_request', 'POST만 받아요.', 405));
   }
-  return judge(JUDGE.probes[key], request.signal);
+  return judge(text, request.signal);
 }
 
 async function judge(text: string, signal: AbortSignal): Promise<Response> {

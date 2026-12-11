@@ -612,14 +612,14 @@ export const CORE_EXPRESSIONS = [
 export const EXPRESSION_DEFAULTS: ModelExpression = { intensity: 1, headIntensity: 1, caps: {}, exempt: ['eyeBlink'] };
 
 /** The decision model's emotion choice: what a strict old 훈장님 would feel reading the message. */
-export const EMOTIONS = ['neutral', 'happy', 'sad', 'angry', 'surprised', 'fear', 'disgust', 'contempt'] as const;
+export const EMOTIONS = ['neutral', 'happy', 'sad', 'angry', 'surprised'] as const;
 export type Emotion = (typeof EMOTIONS)[number];
 
 /**
  * Director inputs. Emotions are the choice probabilities (0..1), intensity the 0..4 score;
  * politeness (0..4) and the three honorific checks (0..1) come from the other questions.
  */
-export type SignalName = Emotion | 'intensity' | 'politeness' | 'banmal' | 'apjonbeop' | 'wrongHonorific';
+export type SignalName = Emotion | 'intensity' | 'politeness' | 'banmal' | 'apjonbeop' | 'wrongHonorific' | 'spelling';
 
 export interface HeadPose {
   pitch?: number;
@@ -628,15 +628,23 @@ export interface HeadPose {
   forward?: number;
 }
 
-/** Repeating head motion added on top of the pose: nod (pitch) or shake (yaw). */
+/**
+ * Head motion added on top of the pose:
+ *   nod (pitch) / shake (yaw): repeating sine, `amplitude` degrees at `frequency` Hz;
+ *   tremble: fast small shake on yaw and roll together (부들부들);
+ *   snap: a jolt to `amplitude` degrees of pitch (− = head thrown back) that overshoots a little
+ *         and settles, like an underdamped spring (`frequency` = its oscillation, `damping` = ζ).
+ */
 export interface HeadMotion {
-  kind: 'nod' | 'shake';
+  kind: 'nod' | 'shake' | 'tremble' | 'snap';
   /** Degrees. */
   amplitude: number;
   /** Cycles per second. */
   frequency: number;
   /** Fade-out rate (1/s) from the moment the motion starts; 0 = steady. */
   decay?: number;
+  /** snap only: damping ratio (below 1 = overshoot). */
+  damping?: number;
 }
 
 export interface Reaction {
@@ -649,6 +657,8 @@ export interface Reaction {
 export interface ReactionPhase extends Reaction {
   /** Seconds; the last phase may omit it and then holds while the signal stays on. */
   duration?: number;
+  /** While this phase runs, these morph caps are raised to at least these values. */
+  caps?: Record<string, number>;
 }
 
 export interface SignalRule {
@@ -670,14 +680,12 @@ export const SIGNAL_DEFAULTS: Record<SignalName, number> = {
   sad: 0,
   angry: 0,
   surprised: 0,
-  fear: 0,
-  disgust: 0,
-  contempt: 0,
   intensity: 0,
   politeness: 2,
   banmal: 0,
   apjonbeop: 0,
   wrongHonorific: 0,
+  spelling: 0,
 };
 
 export const SIGNAL_RANGES: Record<SignalName, [number, number]> = {
@@ -686,80 +694,46 @@ export const SIGNAL_RANGES: Record<SignalName, [number, number]> = {
   sad: [0, 1],
   angry: [0, 1],
   surprised: [0, 1],
-  fear: [0, 1],
-  disgust: [0, 1],
-  contempt: [0, 1],
   intensity: [0, 4],
   politeness: [0, 4],
   banmal: [0, 1],
   apjonbeop: [0, 1],
   wrongHonorific: [0, 1],
+  spelling: [0, 1],
 };
 
 // ── Emotion layer: the base face ─────────────────────────────────────────────────────────
 // face = Σ_e w_e × EMOTION_POSES[e] × f(intensity), with w_e = p_e^γ / Σ p^γ (smoothed per
 // emotion). The poses are absolute values tuned on the realistic face: the model's
 // expression.intensity / headIntensity do NOT apply here (caps still do, against the uncanny).
+// Funny and big on purpose (short-form video), but kept inside the caps.
 
 /** 훈장님's face for each emotion at full intensity. neutral = the stern rest face. */
 export const EMOTION_POSES: Record<Emotion, Reaction> = {
   neutral: {},
-  // 흐뭇: closed-mouth smile, half-moon eyes, cheeks up, frown eased, head tilted.
+  // 흐뭇: half-moon eyes, cheeks up, closed-mouth smile, frown eased, head tilted (the slow nod
+  // is an event, below).
   happy: {
-    morphs: { mouthSmile: 0.55, mouthClose: 1, cheekSquint: 0.45, eyeSmile: 0.35, browRelax: 0.55 },
-    head: { roll: 3 },
+    morphs: { mouthSmile: 0.65, mouthClose: 1, cheekSquint: 0.6, eyeSmile: 0.5, browRelax: 0.7 },
+    head: { roll: 5, pitch: 1 },
   },
-  // 서운함: inner brows up, corners down, lids a little low, eyes and head down.
+  // 서운: inner brows up, corners down, lids heavy, head bowed, eyes down.
   sad: {
-    morphs: { browInnerUp: 0.8, mouthFrown: 0.55, mouthPress: 0.3, eyeBlink: 0.25, browRelax: 0.3 },
-    head: { pitch: 6, roll: -4 },
-    gaze: { y: -0.4 },
+    morphs: { browInnerUp: 0.95, mouthFrown: 0.7, mouthPress: 0.3, eyeBlink: 0.3, browRelax: 0.35 },
+    head: { pitch: 10, roll: -5 },
+    gaze: { y: -0.6 },
   },
-  // 노여움: brows down, sneer, frown, lips pressed, head lowered and eyes rolled up (치켜뜸).
+  // 노여움: brows hard down, sneer, frown, lips pressed, head pushed forward and lowered,
+  // eyes rolled up (치켜뜸); the 부들부들 tremble is an event, below.
   angry: {
-    morphs: { browDown: 0.85, noseSneer: 0.5, mouthFrown: 0.6, mouthPress: 0.4, eyeSquint: 0.3 },
-    head: { pitch: 7, forward: 0.06 },
-    gaze: { y: 0.5 },
+    morphs: { browDown: 1, noseSneer: 0.6, mouthFrown: 0.7, mouthPress: 0.6, mouthClose: 0.8, eyeSquint: 0.35 },
+    head: { pitch: 6, forward: 0.18 },
+    gaze: { y: 0.45 },
   },
   // 놀람: eyes wide, brows up, jaw dropped, head back.
   surprised: {
-    morphs: { eyeWide: 0.75, browInnerUp: 0.6, browOuterUpLeft: 0.55, browOuterUpRight: 0.55, jawOpen: 0.35 },
-    head: { pitch: -6, forward: -0.12 },
-  },
-  // 당혹: worried brows, eyes a little wide, grimace with the lips kept shut, pulling back,
-  // glancing away.
-  fear: {
-    morphs: { browInnerUp: 0.85, eyeWide: 0.55, mouthStretch: 0.7, mouthClose: 0.7, browDown: 0.15 },
-    head: { forward: -0.15, yaw: -6, pitch: 3 },
-    gaze: { x: 0.4, y: -0.1 },
-  },
-  // 질색: sneer, squint, grimace, head turned away.
-  disgust: {
-    morphs: {
-      noseSneer: 0.7,
-      browDown: 0.5,
-      mouthFrown: 0.4,
-      mouthStretch: 0.45,
-      mouthClose: 0.7,
-      eyeSquint: 0.45,
-      cheekSquint: 0.3,
-    },
-    head: { yaw: 9, roll: -5, forward: -0.12, pitch: -3 },
-    gaze: { x: -0.35 },
-  },
-  // 경멸 (혀를 차는 얼굴): one corner up, lips pressed for the "쯧", narrowed eyes, one brow up,
-  // chin up looking down the nose.
-  contempt: {
-    morphs: {
-      mouthSmileLeft: 0.8,
-      mouthFrownRight: 0.2,
-      mouthPress: 0.35,
-      eyeSquint: 0.4,
-      browOuterUpRight: 0.45,
-      browDown: 0.2,
-    },
-    head: { pitch: -5, roll: 5, yaw: -5 },
-    gaze: { y: -0.2 },
+    morphs: { eyeWide: 0.8, browInnerUp: 0.7, browOuterUpLeft: 0.7, browOuterUpRight: 0.7, jawOpen: 0.4 },
+    head: { pitch: -7, forward: -0.12 },
   },
 };
 
@@ -796,12 +770,22 @@ export const IDLE_NOISE = {
 };
 
 // ── Lecture layer: events on top of the emotion face ─────────────────────────────────────
-// Short sequences triggered when a check crosses 0.5 (released below the `release` level);
-// they add to the emotion face, scaled by the model's expression.intensity / headIntensity.
+// Sequences triggered when a value crosses `trigger` (re-armed below `release`); they add to
+// the emotion face, scaled by the model's expression.intensity / headIntensity.
+
+/** 경악: head thrown back, eyes and brows to the max, jaw dropped; springs overshoot a little. */
+const SHOCK: ReactionPhase = {
+  duration: 0.6,
+  morphs: { eyeWide: 1, browInnerUp: 1, browOuterUpLeft: 1, browOuterUpRight: 1, jawOpen: 0.8, browDown: 0 },
+  head: { forward: -0.2 },
+  motion: { kind: 'snap', amplitude: -16, frequency: 2.4, damping: 0.35 },
+  // Only for this moment: the realistic face may open further than its usual caps.
+  caps: { jawOpen: 0.6, eyeWide: 1 },
+};
 
 export const SIGNAL_RULES: SignalRule[] = [
   {
-    label: '반말: 경악 0.4초 → 노기 2초',
+    label: '반말: 경악 → 노기 (부들부들)',
     signal: 'banmal',
     from: 0,
     to: 1,
@@ -809,18 +793,63 @@ export const SIGNAL_RULES: SignalRule[] = [
       trigger: 0.5,
       release: 0.2,
       phases: [
+        SHOCK,
         {
-          duration: 0.4,
-          morphs: { eyeWide: 1, browInnerUp: 0.8, jawOpen: 0.4 },
-          head: { pitch: -8, forward: -0.12 },
-        },
-        {
-          duration: 2,
-          morphs: { browDown: 0.9, noseSneer: 0.5, mouthFrown: 0.7, eyeSquint: 0.2 },
-          head: { pitch: 6 },
-          gaze: { y: 0.55 },
+          duration: 2.2,
+          morphs: { browDown: 0.9, noseSneer: 0.5, mouthFrown: 0.7, mouthPress: 0.5, mouthClose: 0.8, eyeSquint: 0.25 },
+          head: { pitch: 6, forward: 0.12 },
+          gaze: { y: 0.5 },
+          motion: { kind: 'tremble', amplitude: 1.6, frequency: 11, decay: 1.5 },
         },
       ],
+    },
+  },
+  {
+    label: '맞춤법: 경악 → 어이없는 놀람',
+    signal: 'spelling',
+    from: 0,
+    to: 1,
+    sequence: {
+      trigger: 0.5,
+      release: 0.2,
+      phases: [
+        SHOCK,
+        {
+          // Holds while the typo is still there: one brow cocked higher, eyes still big, mouth
+          // a little open, head back and tilted.
+          morphs: {
+            eyeWide: 0.6,
+            browInnerUp: 0.6,
+            browOuterUpLeft: 0.85,
+            browOuterUpRight: 0.4,
+            jawOpen: 0.25,
+            browDown: 0,
+          },
+          head: { pitch: -6, roll: 7, forward: -0.08 },
+        },
+      ],
+    },
+  },
+  {
+    label: '노여움: 0.5를 넘는 순간 부들부들',
+    signal: 'angry',
+    from: 0,
+    to: 1,
+    sequence: {
+      trigger: 0.5,
+      release: 0.3,
+      phases: [{ duration: 0.8, motion: { kind: 'tremble', amplitude: 1.4, frequency: 11, decay: 2 } }],
+    },
+  },
+  {
+    label: '흐뭇: happy가 처음 0.5를 넘을 때 천천히 두 번 끄덕',
+    signal: 'happy',
+    from: 0,
+    to: 1,
+    sequence: {
+      trigger: 0.5,
+      release: 0.3,
+      phases: [{ duration: 4, motion: { kind: 'nod', amplitude: 5, frequency: 0.5 } }],
     },
   },
   {
@@ -853,25 +882,20 @@ export const SIGNAL_RULES: SignalRule[] = [
       phases: [{ duration: 1.8, morphs: { browInnerUp: 0.5 }, head: { roll: 10 } }],
     },
   },
-  {
-    label: '흐뭇: happy가 처음 0.5를 넘을 때 끄덕임 두 번',
-    signal: 'happy',
-    from: 0,
-    to: 1,
-    sequence: {
-      trigger: 0.5,
-      release: 0.3,
-      phases: [{ duration: 3, motion: { kind: 'nod', amplitude: 4, frequency: 0.67 } }],
-    },
-  },
 ];
 
 /**
  * Per-channel engine springs set once by the director. The emotion timing lives in the
  * director (EMOTION_BLEND.settle*), so the morph channels themselves follow quickly
- * (ENGINE.springOmega); only exceptions go here.
+ * (ENGINE.springOmega). The 경악 channels overshoot a little and swing back.
  */
-export const CHANNEL_SPRINGS: Record<string, { omega?: number; dampingRatio?: number }> = {};
+export const CHANNEL_SPRINGS: Record<string, { omega?: number; dampingRatio?: number }> = {
+  eyeWide: { dampingRatio: 0.45 },
+  browInnerUp: { dampingRatio: 0.45 },
+  browOuterUpLeft: { dampingRatio: 0.45 },
+  browOuterUpRight: { dampingRatio: 0.45 },
+  jawOpen: { dampingRatio: 0.45, omega: 24 },
+};
 
 /** While the user is typing: eyes drift down to the message, only partly so the face still reads. */
 export const TYPING: Reaction & { weight: number } = { gaze: { y: -0.6 }, weight: 0.3 };
@@ -950,14 +974,14 @@ export const JUDGE = {
   } as Record<string, string>,
   /** What the model is told about the situation; the typed message goes in `message`. */
   situation:
-    '학생이 서당 훈장님께 채팅으로 보내는 메시지입니다. 훈장님은 나이가 아주 많은 어른이고, ' +
-    '말하는 학생보다 훨씬 윗사람입니다. 메시지에 나오는 아버지·형·선배 같은 다른 윗사람도 훈장님보다는 아랫사람입니다.',
+    '학생이나 직장인이 카카오톡으로 윗사람(교수님, 직장 상사, 장인어른, 할머니 등)에게 보내려는 메시지를 쓰고 있고, ' +
+    '예절에 아주 엄한 서당 훈장님이 옆에서 그 메시지를 지켜보고 있습니다. 메시지는 아직 쓰는 중일 수 있습니다.',
   questions: {
     politeness: {
       type: 'score',
-      instructions: '`message`는 한국어 존댓말 기준으로 훈장님께 얼마나 공손한가요?',
+      instructions: '`message`는 한국어 존댓말 기준으로 받는 윗사람에게 얼마나 공손한가요?',
       criteria: [
-        '반말·명령조이거나 무례하다 (예: "야", "~해라", "~냐?", 비꼬기)',
+        '반말·명령조이거나 무례하다 (예: "야", "~해", "~냐?", 비꼬기)',
         '반말과 존댓말이 섞였거나, 해요체라도 퉁명스럽고 예의가 없다',
         '해요체로 기본 예의는 지키지만 높임 표현이 거의 없는 평범한 말이다',
         '해요체·하십시오체에 "-시-"나 높임 어휘(드리다, 말씀, 여쭙다, 계시다)를 바르게 쓴 공손한 말이다',
@@ -967,9 +991,9 @@ export const JUDGE = {
     banmal: {
       type: 'noul',
       instructions:
-        '`message`의 문장 끝이 반말(해체·해라체: "~해", "~야", "~냐", "~자", "~해라", "~줘")인가요? ' +
+        '지금까지 쓴 `message`의 마지막 문장 끝이 반말(해체·해라체: "~해", "~야", "~냐", "~자", "~해라", "~줘", "~어…")인가요? ' +
         '해요체("~요")나 하십시오체("~니다")로 끝나면 아니오입니다.',
-      criteria: { true: '문장 끝이 반말이다', false: '문장 끝이 해요체나 하십시오체다' },
+      criteria: { true: '마지막 문장 끝이 반말이다', false: '마지막 문장 끝이 해요체나 하십시오체다' },
     },
     wrongHonorific: {
       type: 'noul',
@@ -981,29 +1005,33 @@ export const JUDGE = {
     apjonbeop: {
       type: 'noul',
       instructions:
-        '압존법: 가장 높은 어른(훈장님)께 말할 때는 그보다 낮은 윗사람(아버지, 어머니, 형, 누나, 선배)을 높이지 않는 것이 전통 예법입니다. ' +
-        '`message`가 훈장님께 말하면서 그런 윗사람을 "-시-"나 "께서"로 높였나요?',
+        '압존법: 가장 높은 어른(메시지를 받는 분)께 말할 때는 그보다 낮은 윗사람(아버지, 어머니, 형, 누나, 선배)을 높이지 않는 것이 전통 예법입니다. ' +
+        '`message`가 그런 윗사람을 "-시-"나 "께서"로 높였나요?',
       criteria: {
-        true: '훈장님보다 낮은 윗사람을 "-시-"나 "께서"로 높였다',
+        true: '받는 분보다 낮은 윗사람을 "-시-"나 "께서"로 높였다',
         false: '그런 윗사람이 나오지 않거나 높이지 않았다',
       },
+    },
+    spelling: {
+      type: 'noul',
+      instructions:
+        '`message`에 맞춤법이 틀렸거나 엉뚱한 단어로 잘못 쓴 낱말이 있나요? ' +
+        '예: "병이 다 낳았습니다"(→ 나았습니다), "낚시는 무뇌한이라서"(→ 문외한), "곱셈추위"(→ 꽃샘추위), "어의없다"(→ 어이없다). ' +
+        '띄어쓰기, 문장부호, 말줄임표, 아직 쓰는 중인 마지막 글자는 보지 마세요.',
+      criteria: { true: '철자가 틀리거나 다른 낱말로 잘못 쓴 단어가 있다', false: '낱말의 철자가 모두 맞다' },
     },
     emotion: {
       type: 'choice',
       instructions:
-        '이 메시지를 받은 엄한 서당 훈장님(예의를 아주 중시하는 노인)이 느낄 감정은 무엇인가요? ' +
-        '존댓말이 무례하거나(반말, "너", 명령, 비꼬기) 버릇이 없으면 angry나 contempt 쪽으로, ' +
-        '경박하거나 상스러우면 contempt나 disgust 쪽으로, 공손하고 따뜻하면 happy 쪽으로 판단하세요. ' +
-        '말투뿐 아니라 내용(정을 끊는 말, 놀랄 소식, 난처한 부탁)도 함께 보세요.',
+        '윗사람(교수님·실장님·장인어른·할머니 등)에게 보낼 이 메시지를 옆에서 본 엄한 서당 훈장님의 감정은 무엇인가요? ' +
+        '윗사람에게 반말을 하거나 무례하면 angry, 공손하고 따뜻하면 happy, 맞춤법이 틀려 뜻이 엉뚱하게 바뀌었으면 surprised로 판단하세요. ' +
+        '말투뿐 아니라 지금까지 쓴 내용 전체의 뜻(앞에서 무례해 보였어도 뒤에서 뜻이 바뀌는지)을 보세요.',
       criteria: {
-        neutral: '담담함: 특별한 감정이 들지 않는 평범한 인사·질문·전달',
-        happy: '흐뭇함: 공손하고 예의 바르거나 따뜻하고 기특한 말',
-        sad: '서운함: 정을 끊거나 섭섭하게 하는 말, 외로움을 건드리는 말',
-        angry: '노여움: 반말·명령·무례·모욕처럼 어른을 업신여기는 말',
-        surprised: '놀람: 뜻밖의 소식이나 엉뚱한 말',
-        fear: '당혹: 난처하거나 어찌할 바 모르게 만드는 말, 걱정스러운 소식',
-        disgust: '질색: 불쾌하거나 상스러운 말, 지저분한 이야기',
-        contempt: '경멸: 경박한 장난·비아냥·아첨처럼 한심해서 혀를 차게 되는 말',
+        neutral: '담담함: 특별한 감정이 들지 않는 평범한 내용',
+        happy: '흐뭇함: 윗사람에게 공손하고 예의 바르거나 따뜻하고 기특한 말',
+        sad: '서운함: 윗사람에게 정 없이 굴거나 섭섭하게 하는 말',
+        angry: '노여움: 윗사람에게 반말·무례·불평을 하는 버릇없는 말',
+        surprised: '놀람: 뜻밖의 말, 맞춤법이 틀려 엉뚱한 뜻이 된 말',
       },
     },
     intensity: {
@@ -1013,3 +1041,42 @@ export const JUDGE = {
     },
   } satisfies Record<string, JudgeQuestion>,
 };
+
+// ── Recording scripts (?script=<id>) ────────────────────────────────────────────────────────
+// Typed into the message box one syllable at a time after a tap, judged by the real model
+// (add &mock to rehearse with fake answers). "|" = pause there (not typed).
+
+export const SCRIPT = {
+  /** Typing speed (syllables / characters per second). */
+  charsPerSecond: 6,
+  /** Pause at each "|" (ms). */
+  pauseMs: 900,
+  /** Hold after the last character (ms). */
+  holdMs: 2000,
+  /** From the tap to the first character (ms). */
+  startDelayMs: 500,
+  /**
+   * Camera for a portrait phone: at least `width` × `height` eyeDist of face is in view, aimed
+   * `lookDown` eyeDist below the eyes (negative = the face sits higher on screen, clear of the
+   * message box).
+   */
+  frame: { width: 3.6, height: 5.4, lookDown: -0.75 },
+};
+
+export const SCRIPTS: Record<string, string> = {
+  '1A': '교수님 수업 진짜 지루해…| 할 틈이 없었습니다.| 감사합니다!|',
+  '1B': '교수님, 솔직히 저 이 수업 싫어…| 하는 사람을 이해 못 하겠습니다|',
+  '2A': '실장님, 걱정해 주신 덕분에| 병이 다 낳았습니다.|',
+  '2B': '장인어른, 열심히 배우겠습니다.| 제가 낚시는 완전 무뇌한이라서요!|',
+  '2C': '할머니, 감기 조심하세요!| 요즘 곱셈추위가 심하대요|',
+};
+
+/** What is on screen at the n-th pause of a script (n = 1…), without the "|" marks. */
+export function scriptPrefix(script: string, n: number): string {
+  return script.split('|').slice(0, n).join('');
+}
+
+/** Number of pauses in a script. */
+export function scriptPauses(script: string): number {
+  return script.split('|').length - 1;
+}
