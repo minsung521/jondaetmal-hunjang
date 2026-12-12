@@ -1151,8 +1151,18 @@ export const GAUGE = {
    * tick wobbles the keyframe values by up to `jitterPp.unsure` %p for an unsure value (p → 0) and
    * `jitterPp.sure` for a sure one (p → 1), politeness by up to `jitterPolite`, and shows a
    * response time drawn from `fakeMs`. Without &mock: the real values and the real round trip.
+   * Changed numbers jump a little: they pop and overshoot their new value before settling.
    */
-  tick: { animateS: 0.25, jitterPp: { sure: 1, unsure: 3 }, jitterPolite: 0.08, fakeMs: [150, 450] as [number, number] },
+  tick: {
+    animateS: 0.25,
+    jitterPp: { sure: 1, unsure: 3 },
+    jitterPolite: 0.08,
+    fakeMs: [150, 450] as [number, number],
+    /** The count overshoots a little and settles (easeOutBack strength; 0 = none). */
+    overshoot: 0.8,
+    /** A number that changes at a tick pops (gauge-pop-num); a change of `bigPp` %p or more (politeness: bigPp / 25) pops harder. */
+    bigPp: 10,
+  },
   /**
    * Misspellings the spelling badge can name ("맞춤법 오류: 낳았습니다"): the first one found in
    * the message is shown; an unlisted typo shows the badge without a word.

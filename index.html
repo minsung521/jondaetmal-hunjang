@@ -64,7 +64,11 @@
       .gauge-polite { margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(0,0,0,.06); height: 15px; }
       .gauge-track { grid-column: 2; height: 5px; border-radius: 3px; background: rgba(0,0,0,.08); overflow: hidden; }
       .gauge-fill { display: block; width: 100%; height: 100%; border-radius: 3px; opacity: .85; transform-origin: left center; transform: scaleX(0); }
-      .gauge-num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+      .gauge-num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; transform-origin: right center; }
+      .gauge-num.pop { animation: gauge-num-pop .22s ease-out; }
+      .gauge-num.pop-big { animation: gauge-num-pop-big .3s cubic-bezier(.2,1.6,.4,1); }
+      @keyframes gauge-num-pop { 0% { transform: translateY(0) scale(1); } 35% { transform: translateY(-1.5px) scale(1.08); color: rgba(30,28,25,.95); } 100% { transform: none; } }
+      @keyframes gauge-num-pop-big { 0% { transform: scale(1); } 40% { transform: translateY(-2px) scale(1.22); color: rgba(20,18,15,1); } 100% { transform: none; } }
       .gauge-ms { margin-top: 2px; font-size: 9px; color: rgba(30,28,25,.42); font-variant-numeric: tabular-nums; }
       .gauge-badges { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
       .gauge-badge { display: none; padding: 3px 6px; border-radius: 999px; font: 600 10px/1.3 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #fff; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.14); transform-origin: left center; }

@@ -6,8 +6,8 @@
 //   • a red "반말 감지 93%" badge and a "맞춤법 오류: <word> 93%" badge that pop in and out
 //
 // It reads like a real model's output: every judge answer is a tick (gaugeTick.ts) and the numbers
-// change only then — they count up / down to the new value in GAUGE.tick.animateS, with the bars
-// moving alike, and stay put between ticks. It shows the judged values after the SignalGate; with
+// change only then — they jump a little (pop, overshoot) and count up / down to the new value in
+// GAUGE.tick.animateS, with the bars moving alike, and stay put between ticks. It shows the judged values after the SignalGate; with
 // &mock the keyframe values plus a small per-tick wobble and a believable response time, without
 // it the real values and the real round trip. The badges follow the event rules: in when the
 // signal passes the 경악 rule's trigger, out below its release.
@@ -63,7 +63,11 @@ export function typoWord(text: string): string | null {
   return best?.word ?? null;
 }
 
-const easeOut = (k: number) => 1 - Math.pow(1 - k, 3);
+/** easeOutBack: passes the target by a little and settles (GAUGE.tick.overshoot). */
+const easeOut = (k: number) => {
+  const c1 = 1.70158 * GAUGE.tick.overshoot;
+  return 1 + (c1 + 1) * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2);
+};
 
 export class AnalysisGauge {
   readonly root: HTMLElement;
@@ -169,6 +173,13 @@ export class AnalysisGauge {
 
   private count(c: Counter, to: number): void {
     if (c.to === to) return;
+    // The number jumps: a small pop, a harder one for a big change (GAUGE.tick.bigPp).
+    const big = Math.abs(to - c.to) >= (c.max === 100 ? GAUGE.tick.bigPp : GAUGE.tick.bigPp / 25);
+    if (this.judged) {
+      c.num.classList.remove('pop', 'pop-big');
+      void c.num.offsetWidth; // restart the animation
+      c.num.classList.add(big ? 'pop-big' : 'pop');
+    }
     c.from = c.now;
     c.to = to;
     c.t = 0;
@@ -213,7 +224,7 @@ export class AnalysisGauge {
         c.now = c.from + (c.to - c.from) * easeOut(Math.min(1, c.t / GAUGE.tick.animateS));
       } else c.now = c.to;
       c.fill.style.transform = `scaleX(${Math.min(1, Math.max(0, c.now / c.max)).toFixed(4)})`;
-      c.num.textContent = this.judged ? c.format(c.now) : '–';
+      c.num.textContent = this.judged ? c.format(Math.min(c.max, Math.max(0, c.now))) : '–';
     }
   }
 }
