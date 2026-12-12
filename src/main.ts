@@ -178,7 +178,7 @@ loadModel(model.url, stage.renderer)
       const atEnd = info.final || endsSentence(info.text);
       const gated = gate.apply(answersToSignals(result.answers), atEnd);
       d.setSignals(pullTowardSurprise(gated));
-      gauge?.set(gated, info.text);
+      gauge?.set(gated, info.text, judge.view.fromCache ? null : judge.view.rttMs);
     };
     judge.onEmpty = () => {
       gate.reset();
@@ -192,7 +192,7 @@ loadModel(model.url, stage.renderer)
       if (scriptId) {
         gaze.followPointer = false; // a tap must not pull the eyes
         stage.controls.enabled = false;
-        if (params.get('gauge') !== '0') gauge = new AnalysisGauge();
+        if (params.get('gauge') !== '0') gauge = new AnalysisGauge(Boolean(mockMode));
         const timings = startScriptMode({
           id: scriptId,
           box,
@@ -201,8 +201,10 @@ loadModel(model.url, stage.renderer)
           stage,
           parts: parts!,
           timing: params.has('timing'),
+          gauge,
         });
         (window as unknown as { hunjangScript: unknown }).hunjangScript = timings;
+        (window as unknown as { hunjangGauge: unknown }).hunjangGauge = gauge;
       }
     }
     // For trying things from the browser console until Jev is connected.

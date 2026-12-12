@@ -17,6 +17,7 @@ import { SCRIPT, SCRIPTS, VIEW } from '../config';
 import type { ExpressionDirector } from '../expression/ExpressionDirector';
 import type { FaceParts } from '../face/FaceParts';
 import type { JudgeClient } from '../judge/JudgeClient';
+import type { AnalysisGauge } from './gauge';
 import type { Stage } from '../stage';
 
 export interface PauseTiming {
@@ -45,14 +46,15 @@ function reelFrame(): { left: number; w: number; h: number } {
 
 /**
  * Lays out the recording (SCRIPT.reel, SCRIPT.frame) and refits it on resize: the camera puts the
- * eyes at `eyesAt` of the frame with the face `width` eyeDist across it; the bubble and the gauge
- * get their place through CSS variables.
+ * eyes at (`eyesX`, `eyesAt`) of the frame with the face `width` eyeDist across it; the bubble
+ * (inside the side margin, left of the button column) and the gauge get their place through CSS
+ * variables.
  */
 function layoutReel(stage: Stage, parts: FaceParts): void {
   const fit = () => {
     const f = reelFrame();
     const H = window.innerHeight;
-    const { bubbleTop, gaugeGapPx, sidePx, rightClear } = SCRIPT.reel;
+    const { side, buttons, bubbleTop, gaugeGapPx } = SCRIPT.reel;
     const lids = parts.eyelids.debugLids();
     const a = lids[0].pivot.getWorldPosition(new THREE.Vector3());
     const b = lids[1].pivot.getWorldPosition(new THREE.Vector3());
@@ -64,14 +66,16 @@ function layoutReel(stage: Stage, parts: FaceParts): void {
     const pxPerUnit = pxPerEd / ed;
     const target = eyes.clone();
     target.y -= (H / 2 - SCRIPT.frame.eyesAt * f.h) / pxPerUnit; // eyes at eyesAt of the frame
+    target.x -= (f.left + SCRIPT.frame.eyesX * f.w - window.innerWidth / 2) / pxPerUnit;
     stage.controls.target.copy(target);
     stage.camera.position.set(target.x, target.y, target.z + d);
     stage.controls.update();
     const top = f.h * bubbleTop;
+    const left = f.left + f.w * side;
     const css = document.body.style;
     css.setProperty('--reel-bubble-top', `${top}px`);
-    css.setProperty('--reel-left', `${f.left + sidePx}px`);
-    css.setProperty('--reel-bubble-width', `${f.w * (1 - rightClear) - sidePx}px`);
+    css.setProperty('--reel-left', `${left}px`);
+    css.setProperty('--reel-bubble-width', `${f.left + f.w * (1 - buttons.width) - left}px`);
     css.setProperty('--reel-gauge-bottom', `${H - (top - gaugeGapPx)}px`);
   };
   fit();
@@ -86,6 +90,8 @@ export function startScriptMode(opts: {
   stage: Stage;
   parts: FaceParts;
   timing: boolean;
+  /** Its title dot blinks while the script is typed. */
+  gauge?: AnalysisGauge | null;
 }): PauseTiming[] {
   const { box, director, judge } = opts;
   const script = SCRIPTS[opts.id];
@@ -120,8 +126,13 @@ export function startScriptMode(opts: {
 
   // Judgement arrival per pause text.
   const prevResult = judge.onResult;
+  let finalText: string | null = null;
   judge.onResult = (result, info) => {
     prevResult(result, info);
+    if (finalText !== null && info.text === finalText) {
+      opts.gauge?.setLive(false); // the last judgement is in: done judging
+      finalText = null;
+    }
     const now = performance.now();
     for (const t of timings) {
       if (t.answer === undefined && info.text === t.text.trim()) t.answer = (now - t.tChar) / 1000;
@@ -187,6 +198,7 @@ export function startScriptMode(opts: {
       await sleep(1500);
     }
     await sleep(SCRIPT.startDelayMs);
+    opts.gauge?.setLive(true);
     const step = 1000 / SCRIPT.charsPerSecond;
     const chars = [...script];
     let pause = 0;
@@ -204,12 +216,15 @@ export function startScriptMode(opts: {
         judge.judgeNow();
         setTimeout(() => settle(t), WINDOW_S * 1000 + 50);
         const last = chars.slice(i + 2).every((c) => c === '|');
+        if (last) finalText = box.value.trim();
         await sleep(last ? SCRIPT.holdMs : SCRIPT.pauseMs);
       } else {
         await sleep(step);
       }
     }
     if (chars.at(-1) !== '|') await sleep(SCRIPT.holdMs);
+    opts.gauge?.setLive(false);
+    finalText = null;
     running = false;
     console.table(timings.map(({ pause, text, answer, face50, change }) => ({ pause, text, answer, face50, change })));
   };

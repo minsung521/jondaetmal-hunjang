@@ -1,27 +1,33 @@
 // ?script: the small "실시간 분석" gauge between the face and the message box (config GAUGE).
 //
-//   • four emotion bars (흐뭇 · 서운 · 노여움 · 놀람) and the politeness score (0–4)
-//   • a red "반말 감지" badge and a "맞춤법 오류: <word>" badge that pop in and out
+//   • four emotion bars (흐뭇 · 서운 · 노여움 · 놀람) with percentages, and politeness (0–4)
+//   • a blinking dot by the title while the script is being typed (judging)
+//   • "응답 214ms" under it: the response time of the last judgement
+//   • a red "반말 감지 93%" badge and a "맞춤법 오류: <word> 93%" badge that pop in and out
 //
-// It shows the judged values after the SignalGate (with &mock: the script keyframes as they
-// are), each smoothed with the same springs as the face's emotion weights (EMOTION_BLEND), so the
-// bars move together with the expression. The badges follow the event rules: in when the
+// It reads like a real model's output: every judge answer is a tick (gaugeTick.ts) and the numbers
+// change only then — they count up / down to the new value in GAUGE.tick.animateS, with the bars
+// moving alike, and stay put between ticks. It shows the judged values after the SignalGate; with
+// &mock the keyframe values plus a small per-tick wobble and a believable response time, without
+// it the real values and the real round trip. The badges follow the event rules: in when the
 // signal passes the 경악 rule's trigger, out below its release.
-import { EMOTION_BLEND, ENGINE, GAUGE, SIGNAL_RULES, type SignalName } from '../config';
-import { stepSpring } from '../ExpressionEngine';
+import { ENGINE, GAUGE, SIGNAL_RULES, type SignalName } from '../config';
+import { fakeResponseMs, gaugeReading, type GaugeReading } from './gaugeTick';
 
 type Signals = Partial<Record<SignalName, number>>;
 type BadgeName = keyof typeof GAUGE.badges;
 
-interface Bar {
-  signal: SignalName;
-  /** Value range shown as an empty → full bar. */
+/** A shown number that counts to its target in GAUGE.tick.animateS after each tick. */
+interface Counter {
+  from: number;
+  to: number;
+  now: number;
+  t: number;
+  /** Value of a full bar. */
   max: number;
-  settle: number;
-  x: number;
-  v: number;
-  goal: number;
   fill: HTMLElement;
+  num: HTMLElement;
+  format: (v: number) => string;
 }
 
 interface Badge {
@@ -29,6 +35,15 @@ interface Badge {
   on: boolean;
   trigger: number;
   release: number;
+}
+
+export interface GaugeTickLog {
+  /** performance.now() of the tick. */
+  t: number;
+  text: string;
+  reading: GaugeReading;
+  ms: number | null;
+  badges: string[];
 }
 
 function el(tag: string, className: string, text?: string): HTMLElement {
@@ -48,72 +63,118 @@ export function typoWord(text: string): string | null {
   return best?.word ?? null;
 }
 
+const easeOut = (k: number) => 1 - Math.pow(1 - k, 3);
+
 export class AnalysisGauge {
   readonly root: HTMLElement;
-  private bars: Bar[] = [];
-  private polite: Bar;
-  private politeNum: HTMLElement;
+  /** Every tick so far (for checking takes: hunjangGauge.log). */
+  readonly log: GaugeTickLog[] = [];
+  private emotions: Counter[] = [];
+  private polite: Counter;
   private judged = false;
+  private lastKey = '';
+  private live: HTMLElement;
+  private ms: HTMLElement;
   private badges: Record<BadgeName, Badge>;
 
-  constructor(parent: HTMLElement = document.body) {
+  /** mock: wobble the keyframe values and show a made-up response time (&mock). */
+  constructor(
+    private readonly mock: boolean,
+    parent: HTMLElement = document.body,
+  ) {
     this.root = el('div', 'gauge');
     this.root.setAttribute('aria-hidden', 'true');
-    const badgeRow = el('div', 'gauge-badges');
     const panel = el('div', 'gauge-panel');
-    panel.append(el('div', 'gauge-title', GAUGE.title));
+    const title = el('div', 'gauge-title', GAUGE.title);
+    this.live = el('span', 'gauge-live');
+    title.append(this.live);
+    panel.append(title);
 
-    const row = (label: string, color: string, signal: SignalName, max: number, settle: number) => {
+    const row = (label: string, color: string, max: number, format: (v: number) => string): { r: HTMLElement; c: Counter } => {
       const r = el('div', 'gauge-row');
       const track = el('span', 'gauge-track');
       const fill = el('span', 'gauge-fill');
       fill.style.background = color;
       track.append(fill);
-      r.append(el('span', 'gauge-label', label), track);
+      const num = el('span', 'gauge-num', '–');
+      r.append(el('span', 'gauge-label', label), track, num);
       panel.append(r);
-      return { r, bar: { signal, max, settle, x: 0, v: 0, goal: 0, fill } as Bar };
+      return { r, c: { from: 0, to: 0, now: 0, t: Infinity, max, fill, num, format } };
     };
-    for (const b of GAUGE.bars) {
-      const settle = EMOTION_BLEND.settleFor[b.emotion] ?? EMOTION_BLEND.settle;
-      this.bars.push(row(b.label, b.color, b.emotion, 1, settle).bar);
-    }
-    const p = row(GAUGE.politeness.label, GAUGE.politeness.color, 'politeness', 4, EMOTION_BLEND.settle);
+    for (const b of GAUGE.bars) this.emotions.push(row(b.label, b.color, 100, (v) => `${Math.round(v)}%`).c);
+    const p = row(GAUGE.politeness.label, GAUGE.politeness.color, 4, (v) => v.toFixed(1));
     p.r.classList.add('gauge-polite');
-    this.polite = p.bar;
-    this.politeNum = el('span', 'gauge-num', '–');
-    p.r.append(this.politeNum);
+    this.polite = p.c;
+    this.ms = el('div', 'gauge-ms', `${GAUGE.responseLabel} –`);
+    panel.append(this.ms);
 
+    const badgeCol = el('div', 'gauge-badges');
     const badge = (name: BadgeName, className: string): Badge => {
       const rule = SIGNAL_RULES.find((r) => r.signal === name && r.sequence);
       const e = el('span', `gauge-badge ${className}`, GAUGE.badges[name]);
       e.addEventListener('animationend', () => {
         if (e.classList.contains('out')) e.classList.remove('out', 'in');
       });
-      badgeRow.append(e);
+      badgeCol.append(e);
       return { el: e, on: false, trigger: rule?.sequence?.trigger ?? 0.5, release: rule?.sequence?.release ?? 0.2 };
     };
     this.badges = { banmal: badge('banmal', 'ban'), spelling: badge('spelling', 'typo') };
 
-    this.root.append(badgeRow, panel);
+    this.root.append(panel, badgeCol);
     parent.append(this.root);
   }
 
-  /** New judged values (after the SignalGate) for the text they belong to. */
-  set(signals: Signals, text: string): void {
-    for (const b of [...this.bars, this.polite]) {
-      const v = signals[b.signal];
-      if (v !== undefined) b.goal = Math.min(b.max, Math.max(0, v));
+  /**
+   * A judgement arrived (a tick): judged values after the SignalGate, the text they belong to and
+   * the request's round trip (null = from the cache / unknown).
+   */
+  set(signals: Signals, text: string, rttMs: number | null): void {
+    // The same answer again (a cached sentence after a trailing space, a resumed pause) is not a
+    // new judgement: no tick. A final answer that lets the SignalGate through differs, so it ticks.
+    const key = `${text}|${Object.entries(signals)
+      .map(([k, v]) => `${k}:${(v ?? 0).toFixed(4)}`)
+      .sort()
+      .join(',')}`;
+    if (key === this.lastKey) return;
+    this.lastKey = key;
+    const r = gaugeReading(signals, this.mock);
+    GAUGE.bars.forEach((b, i) => this.count(this.emotions[i], r.pct[b.emotion as keyof typeof r.pct] ?? 0));
+    if (r.politeness !== null) {
+      this.count(this.polite, r.politeness);
+      this.judged = true;
     }
-    if (signals.politeness !== undefined) this.judged = true;
-    this.badge('banmal', signals.banmal);
-    const typo = this.badges.spelling;
+    const ms = this.mock ? fakeResponseMs() : rttMs;
+    if (ms !== null && ms > 0) this.ms.textContent = `${GAUGE.responseLabel} ${ms}ms`;
+
+    this.badge('banmal', signals.banmal, `${GAUGE.badges.banmal} ${r.banmal ?? 0}%`);
     const word = typoWord(text);
-    const label = word ? `${GAUGE.badges.spelling}: ${word}` : GAUGE.badges.spelling;
-    if (!typo.on || (signals.spelling ?? 1) >= typo.trigger) typo.el.textContent = label;
-    this.badge('spelling', signals.spelling);
+    const typoLabel = `${word ? `${GAUGE.badges.spelling}: ${word}` : GAUGE.badges.spelling} ${r.spelling ?? 0}%`;
+    const typo = this.badges.spelling;
+    // Once shown, keep the word it popped up with while the signal is merely held.
+    this.badge('spelling', signals.spelling, !typo.on || (signals.spelling ?? 1) >= typo.trigger ? typoLabel : undefined);
+
+    this.log.push({
+      t: performance.now(),
+      text,
+      reading: r,
+      ms: ms ?? null,
+      badges: (Object.keys(this.badges) as BadgeName[]).filter((n) => this.badges[n].on).map((n) => this.badges[n].el.textContent ?? ''),
+    });
   }
 
-  private badge(name: BadgeName, v: number | undefined): void {
+  /** Blinking dot by the title: on while the script is typed (being judged). */
+  setLive(on: boolean): void {
+    this.live.classList.toggle('on', on);
+  }
+
+  private count(c: Counter, to: number): void {
+    if (c.to === to) return;
+    c.from = c.now;
+    c.to = to;
+    c.t = 0;
+  }
+
+  private badge(name: BadgeName, v: number | undefined, label?: string): void {
     const b = this.badges[name];
     if (v === undefined) return;
     if (!b.on && v >= b.trigger) {
@@ -122,7 +183,9 @@ export class AnalysisGauge {
       b.el.classList.add('in');
     } else if (b.on && v < b.release) {
       this.hide(b);
+      return;
     }
+    if (b.on && label) b.el.textContent = label;
   }
 
   private hide(b: Badge): void {
@@ -131,10 +194,12 @@ export class AnalysisGauge {
     b.el.classList.add('out');
   }
 
-  /** Empty box: bars back to zero, badges out. */
+  /** Empty box: numbers back to "–", bars to zero, badges out. */
   reset(): void {
-    for (const b of [...this.bars, this.polite]) b.goal = 0;
+    for (const c of [...this.emotions, this.polite]) this.count(c, 0);
     this.judged = false;
+    this.lastKey = '';
+    this.ms.textContent = `${GAUGE.responseLabel} –`;
     this.hide(this.badges.banmal);
     this.hide(this.badges.spelling);
   }
@@ -142,10 +207,13 @@ export class AnalysisGauge {
   /** Once per frame (dt clamped like the director's, so a frame hitch slows both alike). */
   update(rawDt: number): void {
     const dt = Math.min(Math.max(rawDt, 0), ENGINE.maxDt);
-    for (const b of [...this.bars, this.polite]) {
-      [b.x, b.v] = stepSpring(b.x, b.v, b.goal, 4.7 / Math.max(b.settle, 0.02), 1, dt);
-      b.fill.style.transform = `scaleX(${Math.min(1, Math.max(0, b.x / b.max)).toFixed(4)})`;
+    for (const c of [...this.emotions, this.polite]) {
+      if (c.t < GAUGE.tick.animateS) {
+        c.t += dt;
+        c.now = c.from + (c.to - c.from) * easeOut(Math.min(1, c.t / GAUGE.tick.animateS));
+      } else c.now = c.to;
+      c.fill.style.transform = `scaleX(${Math.min(1, Math.max(0, c.now / c.max)).toFixed(4)})`;
+      c.num.textContent = this.judged ? c.format(c.now) : '–';
     }
-    this.politeNum.textContent = this.judged ? Math.max(0, this.polite.x).toFixed(1) : '–';
   }
 }

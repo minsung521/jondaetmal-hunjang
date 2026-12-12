@@ -1086,19 +1086,30 @@ export const SCRIPT = {
   mockLatencyMs: 150,
   /**
    * Camera for the Reels frame (SCRIPT.reel): the face is `width` eyeDist across the frame's
-   * width, with the eyes at `eyesAt` of the frame's height from its top. 4.6 makes the face ~22 %
-   * smaller than the earlier full-width framing (3.6).
+   * width (4.8: 25 % smaller than the earlier full-width 3.6), with the eyes at `eyesAt` of the
+   * frame's height from its top and `eyesX` of its width from the left (a little right of centre,
+   * so the gauge on the left covers less beard).
    */
-  frame: { width: 4.6, eyesAt: 0.25 },
+  frame: { width: 4.8, eyesAt: 0.225, eyesX: 0.52 },
   /**
-   * Layout for a Reels crop: the iPhone screen recording is cut to `aspect` (w/h) from the top,
-   * status bar in (402×874 → the top ~715 px; what is below is cut off). Fractions are of that
-   * frame's height. Its bottom 20 % is under the Instagram caption (kept empty), its top 15 % may
-   * carry title text, and the right `rightClear` of its width holds the Reels buttons. From the
-   * top: face → gauge (left, `gaugeGapPx` above the bubble) → bubble, whose top sits at
-   * `bubbleTop` (~49 % of the 874-high screen; three lines end at ~60 %). `sidePx`: left margin.
+   * Layout for Reels: the iPhone screen recording is cut to `aspect` (w/h) from the top, status
+   * bar in (402×874 → the top ~715 px; below is cut off). Reels then fills the phone's height with
+   * it, so the sides get cropped and its UI covers the edges. Safe area, as fractions of that
+   * frame: `side` on the left and right (cropped), `top` (title text), `bottom` (caption and menu,
+   * kept empty), and the button column (`buttons.width` on the right, from `buttons.fromY` down).
+   * From the top: face → gauge (left, `gaugeGapPx` above the bubble) → bubble, whose top sits at
+   * `bubbleTop`; three lines end at `bubbleMaxBottom`.
    */
-  reel: { aspect: 9 / 16, bubbleTop: 0.6, gaugeGapPx: 8, sidePx: 14, rightClear: 0.16 },
+  reel: {
+    aspect: 9 / 16,
+    side: 0.1,
+    top: 0.15,
+    bottom: 0.28,
+    buttons: { fromY: 0.5, width: 0.15 },
+    bubbleTop: 0.565,
+    bubbleMaxBottom: 0.7,
+    gaugeGapPx: 8,
+  },
 };
 
 export const SCRIPTS: Record<string, string> = {
@@ -1129,7 +1140,19 @@ export const GAUGE = {
     { emotion: 'surprised', label: '놀람', color: '#8f5fd0' },
   ] as { emotion: Emotion; label: string; color: string }[],
   politeness: { label: '공손함', color: '#3a9e63' },
+  /** Badge labels; the badge adds the signal's probability ("반말 감지 93%", "맞춤법 오류: 낳았습니다 93%"). */
   badges: { banmal: '반말 감지', spelling: '맞춤법 오류' },
+  /** Footer: response time of the last judgement ("응답 214ms"). */
+  responseLabel: '응답',
+  /**
+   * Judgement ticks (src/script/gaugeTick.ts): every judge answer (about every JUDGE.throttleMs
+   * while typing, at once at a space, punctuation or pause) is a tick; the numbers change only
+   * then, counting up / down to the new value in `animateS` (the bars move alike). With &mock each
+   * tick wobbles the keyframe values by up to `jitterPp.unsure` %p for an unsure value (p → 0) and
+   * `jitterPp.sure` for a sure one (p → 1), politeness by up to `jitterPolite`, and shows a
+   * response time drawn from `fakeMs`. Without &mock: the real values and the real round trip.
+   */
+  tick: { animateS: 0.25, jitterPp: { sure: 1, unsure: 3 }, jitterPolite: 0.08, fakeMs: [150, 450] as [number, number] },
   /**
    * Misspellings the spelling badge can name ("맞춤법 오류: 낳았습니다"): the first one found in
    * the message is shown; an unlisted typo shows the badge without a word.
