@@ -2,13 +2,112 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>존댓말 훈장님</title>
     <style>
       html, body { margin: 0; height: 100%; background: #e9e4da; overflow: hidden; font-family: system-ui, sans-serif; }
       #app { position: fixed; inset: 0; }
-      #hud { position: fixed; left: 12px; bottom: 12px; padding: 8px 10px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; border-radius: 6px; line-height: 1.5; }
+      #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; border-radius: 6px; line-height: 1.5; max-width: calc(100vw - 48px); box-sizing: border-box; }
+      body.debug #hud { top: 60px; }
+      /* Stage F: message box */
+      .msg-bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(640px, calc(100vw - 32px)); display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: rgba(255,255,255,.92); border: 1px solid rgba(0,0,0,.12); border-radius: 999px; box-shadow: 0 4px 18px rgba(0,0,0,.12); box-sizing: border-box; z-index: 6; margin: 0; }
+      .msg-input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font: 16px system-ui, sans-serif; color: #222; padding: 4px 2px; }
+      .msg-count { font-size: 11px; color: #888; font-variant-numeric: tabular-nums; }
+      /* Stage F: ?debug judge panel */
+      .judge-debug { position: fixed; left: 12px; bottom: 76px; width: 440px; max-width: calc(100vw - 24px); max-height: calc(100vh - 230px); overflow: auto; padding: 8px 10px; background: rgba(20,20,20,.88); color: #eee; font-size: 11.5px; line-height: 1.45; border-radius: 8px; z-index: 7; box-sizing: border-box; }
+      .judge-debug .jd-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; margin-bottom: 4px; gap: 8px; }
+      .judge-debug button { font: inherit; padding: 3px 8px; border: 0; border-radius: 4px; background: #444; color: #fff; cursor: pointer; }
+      .judge-debug button:hover { background: #666; }
+      .judge-debug .jd-mock { color: #ffc107; }
+      .judge-debug .jd-quota { margin: 4px 0; padding: 4px 6px; background: #7a1f1f; border-radius: 4px; font-weight: 700; }
+      .judge-debug .jd-err { color: #ff8a80; word-break: break-all; }
+      .judge-debug .jd-dim { color: #aaa; }
+      .judge-debug table { width: 100%; border-collapse: collapse; margin: 4px 0; }
+      .judge-debug th, .judge-debug td { text-align: left; padding: 2px 4px; border-bottom: 1px solid #333; vertical-align: top; }
+      .judge-debug .jd-bar { display: inline-block; width: 48px; height: 6px; background: #333; border-radius: 3px; vertical-align: middle; }
+      .judge-debug .jd-bar span { display: block; height: 100%; background: #9be29b; border-radius: 3px; }
+      .judge-debug .jd-meta, .judge-debug .jd-signals { margin: 4px 0; color: #ccc; }
+      .judge-debug .jd-eval { margin-top: 6px; border-top: 1px solid #444; padding-top: 6px; }
+      .judge-debug .jd-detail { padding-left: 18px; margin: 4px 0; }
+      .judge-debug .jd-detail li { margin-bottom: 3px; }
+      .judge-debug .jd-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .judge-debug .jd-sub { margin-top: 6px; font-weight: 700; color: #ddd; }
+      .judge-debug .jd-top td { color: #ffd479; }
+      .judge-debug .jd-bar.jd-warm span { background: #ffb74d; }
+      .judge-debug .jd-morphs { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 2px 0 4px; }
+      .judge-debug .jd-morph { white-space: nowrap; }
+      .judge-debug .jd-morph .jd-bar { width: 32px; }
+      .demo-bar { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 8; }
+      .demo-bar button { font: 13px system-ui, sans-serif; padding: 6px 12px; border: 0; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; cursor: pointer; }
+      /* ?script: recording mode — only the face and the message box */
+      body.script-mode #hud, body.script-mode .lil-gui, body.script-mode .judge-debug, body.script-mode .demo-bar { display: none !important; }
+      /* SCRIPT.reel sets the --reel-* variables: face → gauge → bubble inside a 9:16 crop just below the status bar */
+      body.script-mode .msg-bar { top: auto; bottom: var(--reel-bubble-bottom, 22%); left: var(--reel-left, 16px); width: var(--reel-bubble-width, calc(100vw - 32px)); transform: none; }
+      body.script-mode .msg-input, body.script-mode .msg-count { display: none; }
+      body.script-mode .msg-bar { border-radius: 22px; padding: 10px 16px; align-items: flex-end; }
+      /* always two lines tall, so the bubble (bottom-anchored) and the gauge above it never move while typing */
+      .script-text { flex: 1; min-height: 2.9em; font: 17px/1.45 system-ui, sans-serif; color: #222; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
+      .script-caret { display: inline-block; width: 2px; height: 1.1em; margin-left: 1px; vertical-align: -0.15em; background: #3b82f6; animation: script-blink 1s steps(1) infinite; }
+      @keyframes script-blink { 50% { opacity: 0; } }
+      .script-tap { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
+      /* the hint sits in the empty bubble (placeholder-like) and goes away on the tap */
+      .script-hint { position: fixed; top: calc(var(--reel-bubble-top, 50%) + 10px); left: calc(var(--reel-left, 16px) + 22px); font: 13px system-ui, sans-serif; color: rgba(0,0,0,.35); padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.4); }
+      .script-timing { position: fixed; left: 10px; top: calc(10px + env(safe-area-inset-top)); z-index: 10; font: 11px/1.45 system-ui, sans-serif; color: #fff; background: rgba(0,0,0,.55); padding: 4px 8px; border-radius: 6px; pointer-events: none; }
+      .script-timing:empty { display: none; }
+      /* ?script: live analysis gauge — left (inside the side margin), between the face and the message box (SCRIPT.reel); badges pop at its right */
+      .gauge { position: fixed; left: var(--reel-left, 14px); bottom: var(--reel-gauge-bottom, calc(20% + 10px)); z-index: 5; display: flex; flex-direction: row; align-items: flex-end; gap: 5px; pointer-events: none; font: 11px/1.25 system-ui, sans-serif; }
+      .gauge-panel { box-sizing: border-box; width: 140px; flex: none; padding: 6px 8px 6px; border-radius: 10px; background: rgba(255,255,255,.36); border: 1px solid rgba(255,255,255,.45); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: 0 2px 10px rgba(0,0,0,.06); color: rgba(30,28,25,.72); }
+      .gauge-title { display: flex; align-items: center; gap: 4px; font-size: 9.5px; letter-spacing: .06em; color: rgba(30,28,25,.45); margin-bottom: 3px; }
+      .gauge-live { width: 5px; height: 5px; border-radius: 50%; background: #d84545; opacity: 0; }
+      .gauge-live.on { animation: gauge-blink .9s ease-in-out infinite; }
+      @keyframes gauge-blink { 0%, 100% { opacity: .15; } 50% { opacity: .95; } }
+      .gauge-row { display: grid; grid-template-columns: 35px 1fr 36px; align-items: center; column-gap: 4px; height: 14px; white-space: nowrap; }
+      .gauge-polite { margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(0,0,0,.06); height: 15px; }
+      .gauge-track { grid-column: 2; height: 5px; border-radius: 3px; background: rgba(0,0,0,.08); overflow: hidden; }
+      .gauge-fill { display: block; width: 100%; height: 100%; border-radius: 3px; opacity: .85; transform-origin: left center; transform: scaleX(0); }
+      .gauge-num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; transform-origin: right center; }
+      .gauge-num.pop { animation: gauge-num-pop .22s ease-out; }
+      .gauge-num.pop-big { animation: gauge-num-pop-big .3s cubic-bezier(.2,1.6,.4,1); }
+      @keyframes gauge-num-pop { 0% { transform: translateY(0) scale(1); } 35% { transform: translateY(-1.5px) scale(1.08); color: rgba(30,28,25,.95); } 100% { transform: none; } }
+      @keyframes gauge-num-pop-big { 0% { transform: scale(1); } 40% { transform: translateY(-2px) scale(1.22); color: rgba(20,18,15,1); } 100% { transform: none; } }
+      .gauge-ms { margin-top: 2px; font-size: 9px; color: rgba(30,28,25,.42); font-variant-numeric: tabular-nums; }
+      .gauge-badges { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+      /* wraps to stay left of the like button column (--reel-badge-right) */
+      .gauge-badge { display: none; box-sizing: border-box; max-width: calc(var(--reel-badge-right, 100vw) - var(--reel-left, 14px) - 145px); padding: 3px 6px; border-radius: 9px; font: 600 10px/1.3 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #fff; white-space: normal; word-break: keep-all; box-shadow: 0 2px 8px rgba(0,0,0,.14); transform-origin: left center; }
+      .gauge-badge.ban { background: rgba(214,48,48,.9); }
+      .gauge-badge.typo { background: rgba(132,82,204,.88); }
+      .gauge-badge.in { display: inline-block; animation: gauge-pop .34s cubic-bezier(.2,1.7,.4,1) both; }
+      .gauge-badge.out { display: inline-block; animation: gauge-out .2s ease-in both; }
+      @keyframes gauge-pop { 0% { transform: scale(.3); opacity: 0; } 55% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+      @keyframes gauge-out { from { transform: scale(1); opacity: 1; } to { transform: scale(.7); opacity: 0; } }
+      /* ?debug: keep the message box clear of the lil-gui column on the right */
+      body.debug .msg-bar { left: 12px; transform: none; width: min(640px, calc(100vw - 290px)); }
+      @media (max-width: 600px) { .judge-debug { max-height: 40vh; bottom: 72px; } body.debug .msg-bar { width: calc(100vw - 24px); } }
       #hud a { color: #ffd479; }
+      .landmark-label { font-size: 10px; color: #fff; background: rgba(0,0,0,.6); padding: 1px 4px; border-radius: 3px; white-space: nowrap; }
+      .lm-panel { position: fixed; top: 12px; left: 12px; width: 290px; max-height: calc(100vh - 110px); overflow: auto; padding: 10px 12px; background: rgba(20,20,20,.85); color: #fff; font-size: 12px; border-radius: 8px; line-height: 1.45; z-index: 5; }
+      .lm-title { font-weight: 700; margin-bottom: 2px; }
+      .lm-source { color: #aaa; margin-bottom: 8px; }
+      .lm-step { font-size: 15px; font-weight: 700; color: #ffc107; }
+      .lm-hint { margin: 4px 0 6px; }
+      .lm-warn { color: #ff8a80; }
+      .lm-warn:empty { display: none; }
+      .lm-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; align-items: center; }
+      .lm-buttons button { font: inherit; padding: 4px 8px; border: 0; border-radius: 4px; background: #444; color: #fff; cursor: pointer; }
+      .lm-buttons button:hover { background: #666; }
+      .lm-toggle { margin-left: 4px; cursor: pointer; }
+      .lm-list { margin: 6px 0; padding-left: 22px; columns: 2; column-gap: 12px; }
+      .lm-list li { cursor: pointer; color: #bbb; }
+      .lm-list li.done { color: #fff; }
+      .lm-list li.active { color: #ffc107; font-weight: 700; }
+      .lm-output-title { margin-top: 8px; font-weight: 700; color: #9be29b; }
+      .lm-output textarea { width: 100%; box-sizing: border-box; margin-top: 4px; font: 11px ui-monospace, monospace; background: #111; color: #eee; border: 1px solid #555; border-radius: 4px; }
+      .json-box { position: fixed; left: 12px; top: 12px; width: 340px; max-width: calc(100vw - 24px); padding: 10px 12px; background: rgba(20,20,20,.9); color: #fff; font-size: 12px; border-radius: 8px; z-index: 20; box-sizing: border-box; }
+      .json-box-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
+      .json-box-note { color: #bbb; margin: 4px 0; }
+      .json-box textarea { width: 100%; box-sizing: border-box; font: 11px ui-monospace, monospace; background: #111; color: #eee; border: 1px solid #555; border-radius: 4px; }
+      .json-box button { font: inherit; padding: 4px 8px; border: 0; border-radius: 4px; background: #444; color: #fff; cursor: pointer; margin-top: 4px; }
+      @media (max-width: 600px) { .lm-panel { width: auto; right: 12px; max-height: 45vh; } }
     </style>
   </head>
   <body>

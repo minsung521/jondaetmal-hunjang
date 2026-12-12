@@ -1,0 +1,16 @@
+{
+  // Type-check for the Vercel function (api/) under Node's own ESM rules, so a missing
+  // ".js" in a relative import fails here instead of at runtime on Vercel.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2022"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "types": ["node"]
+  },
+  "include": ["api"]
+}
