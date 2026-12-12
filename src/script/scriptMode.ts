@@ -1,7 +1,8 @@
 // ?script=<id>: recording mode for the short-form demos (iPhone screen recording).
 //
-// Everything but the face and the message box is hidden; the box sits at 65 % of a 9:16 Reels
-// crop, clear of the caption (SCRIPT.reel). A tap anywhere starts the script (the hint goes away):
+// Everything but the face, the gauge and the message box is hidden, laid out for a 9:16 Reels crop
+// taken from the top of the screen (SCRIPT.reel): face → gauge → box, clear of the caption, the
+// title text and the Reels buttons. A tap anywhere starts the script (the hint goes away):
 // it is typed into the box one syllable at a time (SCRIPT.charsPerSecond), pausing at each "|"
 // (SCRIPT.pauseMs) and holding SCRIPT.holdMs after the last character. The box is read-only and
 // never focused, so the phone keyboard never comes up. The judge runs as usual (real model, or
@@ -36,21 +37,42 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Seconds after a pause's last character that count as "its" reaction. */
 const WINDOW_S = 2.5;
 
-/** Camera on the face for a portrait phone (SCRIPT.frame), refitted on resize. */
-function frameFace(stage: Stage, parts: FaceParts): void {
+/** The Reels frame (SCRIPT.reel) in CSS px: as wide as the screen, from its top (centred if short). */
+function reelFrame(): { left: number; w: number; h: number } {
+  const w = Math.min(window.innerWidth, window.innerHeight * SCRIPT.reel.aspect);
+  return { left: (window.innerWidth - w) / 2, w, h: w / SCRIPT.reel.aspect };
+}
+
+/**
+ * Lays out the recording (SCRIPT.reel, SCRIPT.frame) and refits it on resize: the camera puts the
+ * eyes at `eyesAt` of the frame with the face `width` eyeDist across it; the bubble and the gauge
+ * get their place through CSS variables.
+ */
+function layoutReel(stage: Stage, parts: FaceParts): void {
   const fit = () => {
+    const f = reelFrame();
+    const H = window.innerHeight;
+    const { bubbleTop, gaugeGapPx, sidePx, rightClear } = SCRIPT.reel;
     const lids = parts.eyelids.debugLids();
     const a = lids[0].pivot.getWorldPosition(new THREE.Vector3());
     const b = lids[1].pivot.getWorldPosition(new THREE.Vector3());
     const ed = a.distanceTo(b);
-    const target = a.add(b).multiplyScalar(0.5);
-    target.y += SCRIPT.frame.lookDown * ed;
-    const vHalf = THREE.MathUtils.degToRad(VIEW.fov / 2);
-    const hHalf = Math.atan(Math.tan(vHalf) * (window.innerWidth / window.innerHeight));
-    const d = Math.max((SCRIPT.frame.width * ed) / 2 / Math.tan(hHalf), (SCRIPT.frame.height * ed) / 2 / Math.tan(vHalf));
+    const eyes = a.add(b).multiplyScalar(0.5);
+    const tanV = Math.tan(THREE.MathUtils.degToRad(VIEW.fov / 2));
+    const pxPerEd = f.w / SCRIPT.frame.width;
+    const d = (ed * H) / (2 * pxPerEd * tanV); // eyeDist spans pxPerEd px at this distance
+    const pxPerUnit = pxPerEd / ed;
+    const target = eyes.clone();
+    target.y -= (H / 2 - SCRIPT.frame.eyesAt * f.h) / pxPerUnit; // eyes at eyesAt of the frame
     stage.controls.target.copy(target);
     stage.camera.position.set(target.x, target.y, target.z + d);
     stage.controls.update();
+    const top = f.h * bubbleTop;
+    const css = document.body.style;
+    css.setProperty('--reel-bubble-top', `${top}px`);
+    css.setProperty('--reel-left', `${f.left + sidePx}px`);
+    css.setProperty('--reel-bubble-width', `${f.w * (1 - rightClear) - sidePx}px`);
+    css.setProperty('--reel-gauge-bottom', `${H - (top - gaugeGapPx)}px`);
   };
   fit();
   window.addEventListener('resize', () => requestAnimationFrame(fit));
@@ -66,17 +88,10 @@ export function startScriptMode(opts: {
   timing: boolean;
 }): PauseTiming[] {
   const { box, director, judge } = opts;
-  frameFace(opts.stage, opts.parts);
   const script = SCRIPTS[opts.id];
   const timings: PauseTiming[] = [];
   document.body.classList.add('script-mode');
-  // Reels crop (SCRIPT.reel): the bubble's top at `bubbleTop` of a 9:16 frame centred on the
-  // screen, the gauge right above it. (% here is of the viewport height, for fixed elements.)
-  const { aspect, bubbleTop, gaugeGapPx } = SCRIPT.reel;
-  const frameH = `min(100%, 100vw / ${aspect})`;
-  const fromMid = bubbleTop - 0.5;
-  document.body.style.setProperty('--reel-bubble-top', `calc(50% + ${fromMid} * ${frameH})`);
-  document.body.style.setProperty('--reel-gauge-bottom', `calc(50% - ${fromMid} * ${frameH} + ${gaugeGapPx}px)`);
+  layoutReel(opts.stage, opts.parts);
   box.readOnly = true;
   box.tabIndex = -1;
   box.blur();
