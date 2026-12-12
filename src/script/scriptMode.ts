@@ -1,6 +1,7 @@
 // ?script=<id>: recording mode for the short-form demos (iPhone screen recording).
 //
-// Everything but the face and the message box is hidden. A tap anywhere starts the script:
+// Everything but the face and the message box is hidden; the box sits at 65 % of a 9:16 Reels
+// crop, clear of the caption (SCRIPT.reel). A tap anywhere starts the script (the hint goes away):
 // it is typed into the box one syllable at a time (SCRIPT.charsPerSecond), pausing at each "|"
 // (SCRIPT.pauseMs) and holding SCRIPT.holdMs after the last character. The box is read-only and
 // never focused, so the phone keyboard never comes up. The judge runs as usual (real model, or
@@ -69,6 +70,13 @@ export function startScriptMode(opts: {
   const script = SCRIPTS[opts.id];
   const timings: PauseTiming[] = [];
   document.body.classList.add('script-mode');
+  // Reels crop (SCRIPT.reel): the bubble's top at `bubbleTop` of a 9:16 frame centred on the
+  // screen, the gauge right above it. (% here is of the viewport height, for fixed elements.)
+  const { aspect, bubbleTop, gaugeGapPx } = SCRIPT.reel;
+  const frameH = `min(100%, 100vw / ${aspect})`;
+  const fromMid = bubbleTop - 0.5;
+  document.body.style.setProperty('--reel-bubble-top', `calc(50% + ${fromMid} * ${frameH})`);
+  document.body.style.setProperty('--reel-gauge-bottom', `calc(50% - ${fromMid} * ${frameH} + ${gaugeGapPx}px)`);
   box.readOnly = true;
   box.tabIndex = -1;
   box.blur();

@@ -1086,10 +1086,16 @@ export const SCRIPT = {
   mockLatencyMs: 150,
   /**
    * Camera for a portrait phone: at least `width` × `height` eyeDist of face is in view, aimed
-   * `lookDown` eyeDist below the eyes (negative = the face sits higher on screen, clear of the
-   * message box).
+   * `lookDown` eyeDist below the eyes (negative = the face sits higher on screen). -1.6 lifts the
+   * face (same size) so the gauge and the bubble above the Reels caption sit below the mouth.
    */
-  frame: { width: 3.6, height: 5.4, lookDown: -0.75 },
+  frame: { width: 3.6, height: 5.4, lookDown: -1.6 },
+  /**
+   * Layout for a Reels crop: a `aspect` (w/h) frame centred vertically on the screen, whose bottom
+   * 20 % is under the Instagram caption. The bubble's top sits at `bubbleTop` of that frame's
+   * height (two lines end at ~75 %), the gauge `gaugeGapPx` above it.
+   */
+  reel: { aspect: 9 / 16, bubbleTop: 0.65, gaugeGapPx: 8 },
 };
 
 export const SCRIPTS: Record<string, string> = {
@@ -1105,9 +1111,9 @@ export const SCRIPTS: Record<string, string> = {
 };
 
 /**
- * Live analysis gauge shown in ?script mode (&gauge=0 hides it): between the face and the
- * message box, clear of the right edge (Reels buttons), the top (title text) and the bottom 20 %
- * (captions). It shows the judged values after the SENTENCE_GATE (with &mock: the keyframe
+ * Live analysis gauge shown in ?script mode (&gauge=0 hides it): on the left right above the
+ * message box (SCRIPT.reel), clear of the right edge (Reels buttons), the top (title text) and the
+ * bottom 20 % of the 9:16 crop (captions). It shows the judged values after the SENTENCE_GATE (with &mock: the keyframe
  * values), smoothed as fast as the face (EMOTION_BLEND); the badges pop in at the event rule's
  * trigger and out below its release (SIGNAL_RULES banmal / spelling).
  */
