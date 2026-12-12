@@ -48,7 +48,7 @@ function reelFrame(): { left: number; top: number; w: number; h: number } {
 /**
  * Lays out the recording (SCRIPT.reel, SCRIPT.frame) and refits it on resize: the camera puts the
  * eyes at (`eyesX`, `eyesAt`) of the frame with the face `width` eyeDist across it; the bubble
- * (inside the side margin, left of `bubbleRight`, bottom at `bubbleBottom`) and the gauge get their
+ * (inside the side margin, right edge at `bubbleRight`, bottom at `bubbleBottom`) and the gauge get their
  * place through CSS variables. The bubble's font is the largest that fits `fullText` in
  * `font.lines` lines; `restore` puts the bubble's current text back after that measurement.
  */
@@ -57,7 +57,7 @@ function layoutReel(stage: Stage, parts: FaceParts, bubble: HTMLElement, fullTex
   const fit = () => {
     const f = reelFrame();
     const H = window.innerHeight;
-    const { side, bubbleBottom, bubbleRight, gaugeGapPx, font } = SCRIPT.reel;
+    const { side, bubbleBottom, bubbleRight, badgeRight, gaugeGapPx, font } = SCRIPT.reel;
     const lids = parts.eyelids.debugLids();
     const a = lids[0].pivot.getWorldPosition(new THREE.Vector3());
     const b = lids[1].pivot.getWorldPosition(new THREE.Vector3());
@@ -77,7 +77,7 @@ function layoutReel(stage: Stage, parts: FaceParts, bubble: HTMLElement, fullTex
     const right = f.left + f.w * bubbleRight;
     const css = document.body.style;
     css.setProperty('--reel-left', `${left}px`);
-    css.setProperty('--reel-right', `${right}px`);
+    css.setProperty('--reel-badge-right', `${f.left + f.w * badgeRight}px`);
     css.setProperty('--reel-bubble-width', `${right - left}px`);
     css.setProperty('--reel-bubble-bottom', `${H - (f.top + f.h * bubbleBottom)}px`);
     // Largest font (0.5 px steps) that keeps the whole script within font.lines lines.

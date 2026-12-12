@@ -72,8 +72,8 @@
       @keyframes gauge-num-pop-big { 0% { transform: scale(1); } 40% { transform: translateY(-2px) scale(1.22); color: rgba(20,18,15,1); } 100% { transform: none; } }
       .gauge-ms { margin-top: 2px; font-size: 9px; color: rgba(30,28,25,.42); font-variant-numeric: tabular-nums; }
       .gauge-badges { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-      /* wraps to stay left of the like button column (--reel-right) */
-      .gauge-badge { display: none; box-sizing: border-box; max-width: calc(var(--reel-right, 100vw) - var(--reel-left, 14px) - 145px); padding: 3px 6px; border-radius: 9px; font: 600 10px/1.3 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #fff; white-space: normal; word-break: keep-all; box-shadow: 0 2px 8px rgba(0,0,0,.14); transform-origin: left center; }
+      /* wraps to stay left of the like button column (--reel-badge-right) */
+      .gauge-badge { display: none; box-sizing: border-box; max-width: calc(var(--reel-badge-right, 100vw) - var(--reel-left, 14px) - 145px); padding: 3px 6px; border-radius: 9px; font: 600 10px/1.3 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #fff; white-space: normal; word-break: keep-all; box-shadow: 0 2px 8px rgba(0,0,0,.14); transform-origin: left center; }
       .gauge-badge.ban { background: rgba(214,48,48,.9); }
       .gauge-badge.typo { background: rgba(132,82,204,.88); }
       .gauge-badge.in { display: inline-block; animation: gauge-pop .34s cubic-bezier(.2,1.7,.4,1) both; }

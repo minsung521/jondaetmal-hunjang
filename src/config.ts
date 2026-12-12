@@ -1099,8 +1099,8 @@ export const SCRIPT = {
    * phone's height with it, so the sides get cropped and its UI covers the edges. Safe area, as
    * fractions of that frame: `side` on the left and right (cropped), `top` (title text), `bottom`
    * (caption and account name, kept empty). From the top: face → gauge (left, `gaugeGapPx` above
-   * the bubble) → bubble, whose bottom sits at `bubbleBottom` and whose right edge stays left of
-   * `bubbleRight` (the like button column); the badges wrap to stay left of it too. The bubble
+   * the bubble) → bubble, whose bottom sits at `bubbleBottom` and whose right edge is at
+   * `bubbleRight`; the badges wrap to stay left of `badgeRight` (the like button column). The bubble
    * always holds `font.lines` lines: if the whole script needs more at `font.maxPx`, its text is
    * set smaller for the take, down to `font.minPx`.
    */
@@ -1111,7 +1111,8 @@ export const SCRIPT = {
     top: 0.18,
     bottom: 0.2,
     bubbleBottom: 0.76,
-    bubbleRight: 0.745,
+    bubbleRight: 0.85,
+    badgeRight: 0.745,
     gaugeGapPx: 8,
     font: { maxPx: 17, minPx: 13, lines: 2 },
   },
