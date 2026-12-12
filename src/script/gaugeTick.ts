@@ -12,11 +12,11 @@ export type ShownEmotion = 'happy' | 'sad' | 'angry' | 'surprised';
 export const SHOWN: ShownEmotion[] = ['happy', 'sad', 'angry', 'surprised'];
 
 export interface GaugeReading {
-  /** Whole percent; with the hidden neutral they add up to 100. */
+  /** Percent to one decimal (e.g. 47.3); with the hidden neutral they add up to 100.0. */
   pct: Record<ShownEmotion | 'neutral', number>;
   /** 0–4, one decimal (null before any politeness answer). */
   politeness: number | null;
-  /** Whole percent (null when not judged). */
+  /** Percent to one decimal (null when not judged). */
   banmal: number | null;
   spelling: number | null;
 }
@@ -37,24 +37,26 @@ const wobble = (p: number, jitter: boolean, rng: Rng) => {
 
 /** The numbers one tick shows for these (gated) signals; jitter = &mock wobble. */
 export function gaugeReading(signals: Signals, jitter: boolean, rng: Rng = Math.random): GaugeReading {
-  const pct = { happy: 0, sad: 0, angry: 0, surprised: 0, neutral: 0 };
-  for (const e of SHOWN) pct[e] = Math.round(wobble(signals[e] ?? 0, jitter, rng));
-  // Rounding / wobble must not push the shown four past 100: take the excess off the largest.
-  let excess = SHOWN.reduce((s, e) => s + pct[e], 0) - 100;
+  // Worked in tenths of a percent (integers), so the sum is exact.
+  const t = { happy: 0, sad: 0, angry: 0, surprised: 0, neutral: 0 };
+  for (const e of SHOWN) t[e] = Math.round(wobble(signals[e] ?? 0, jitter, rng) * 10);
+  // Rounding / wobble must not push the shown four past 100 %: take the excess off the largest.
+  let excess = SHOWN.reduce((s, e) => s + t[e], 0) - 1000;
   while (excess > 0) {
-    const top = SHOWN.reduce((a, b) => (pct[b] > pct[a] ? b : a));
-    const cut = Math.min(excess, pct[top]);
-    pct[top] -= cut;
+    const top = SHOWN.reduce((a, b) => (t[b] > t[a] ? b : a));
+    const cut = Math.min(excess, t[top]);
+    t[top] -= cut;
     excess -= cut;
   }
-  pct.neutral = 100 - SHOWN.reduce((s, e) => s + pct[e], 0);
+  t.neutral = 1000 - SHOWN.reduce((s, e) => s + t[e], 0);
+  const pct = { happy: t.happy / 10, sad: t.sad / 10, angry: t.angry / 10, surprised: t.surprised / 10, neutral: t.neutral / 10 };
 
   let politeness: number | null = null;
   if (signals.politeness !== undefined) {
     const j = jitter ? (rng() * 2 - 1) * GAUGE.tick.jitterPolite : 0;
     politeness = Math.round(clamp(signals.politeness + j, 0, 4) * 10) / 10;
   }
-  const prob = (v: number | undefined) => (v === undefined ? null : Math.round(wobble(v, jitter, rng)));
+  const prob = (v: number | undefined) => (v === undefined ? null : Math.round(wobble(v, jitter, rng) * 10) / 10);
   return { pct, politeness, banmal: prob(signals.banmal), spelling: prob(signals.spelling) };
 }
 

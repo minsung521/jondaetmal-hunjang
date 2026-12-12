@@ -1,6 +1,6 @@
 // ?script: the small "실시간 분석" gauge between the face and the message box (config GAUGE).
 //
-//   • four emotion bars (흐뭇 · 서운 · 노여움 · 놀람) with percentages, and politeness (0–4)
+//   • four emotion bars (흐뭇 · 서운 · 노여움 · 놀람) with percentages to one decimal, and politeness (0–4)
 //   • a blinking dot by the title while the script is being typed (judging)
 //   • "응답 214ms" under it: the response time of the last judgement
 //   • a red "반말 감지 93%" badge and a "맞춤법 오류: <word> 93%" badge that pop in and out
@@ -101,7 +101,7 @@ export class AnalysisGauge {
       panel.append(r);
       return { r, c: { from: 0, to: 0, now: 0, t: Infinity, max, fill, num, format } };
     };
-    for (const b of GAUGE.bars) this.emotions.push(row(b.label, b.color, 100, (v) => `${Math.round(v)}%`).c);
+    for (const b of GAUGE.bars) this.emotions.push(row(b.label, b.color, 100, (v) => `${v.toFixed(1)}%`).c);
     const p = row(GAUGE.politeness.label, GAUGE.politeness.color, 4, (v) => v.toFixed(1));
     p.r.classList.add('gauge-polite');
     this.polite = p.c;
@@ -146,9 +146,9 @@ export class AnalysisGauge {
     const ms = this.mock ? fakeResponseMs() : rttMs;
     if (ms !== null && ms > 0) this.ms.textContent = `${GAUGE.responseLabel} ${ms}ms`;
 
-    this.badge('banmal', signals.banmal, `${GAUGE.badges.banmal} ${r.banmal ?? 0}%`);
+    this.badge('banmal', signals.banmal, `${GAUGE.badges.banmal} ${(r.banmal ?? 0).toFixed(1)}%`);
     const word = typoWord(text);
-    const typoLabel = `${word ? `${GAUGE.badges.spelling}: ${word}` : GAUGE.badges.spelling} ${r.spelling ?? 0}%`;
+    const typoLabel = `${word ? `${GAUGE.badges.spelling}: ${word}` : GAUGE.badges.spelling} ${(r.spelling ?? 0).toFixed(1)}%`;
     const typo = this.badges.spelling;
     // Once shown, keep the word it popped up with while the signal is merely held.
     this.badge('spelling', signals.spelling, !typo.on || (signals.spelling ?? 1) >= typo.trigger ? typoLabel : undefined);
