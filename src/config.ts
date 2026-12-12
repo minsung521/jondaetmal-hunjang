@@ -1088,27 +1088,32 @@ export const SCRIPT = {
    * Camera for the Reels frame (SCRIPT.reel): the face is `width` eyeDist across the frame's
    * width (4.8: 25 % smaller than the earlier full-width 3.6), with the eyes at `eyesAt` of the
    * frame's height from its top and `eyesX` of its width from the left (a little right of centre,
-   * so the gauge on the left covers less beard).
+   * so the gauge on the left covers less beard). At this size the hat reaches ~317 px (real) /
+   * ~281 px (cute) above the eyes on a 402 px wide frame, so its crown stays in the top band;
+   * putting all of it below `reel.top` would need a face about half this size.
    */
-  frame: { width: 4.8, eyesAt: 0.225, eyesX: 0.52 },
+  frame: { width: 4.8, eyesAt: 0.327, eyesX: 0.52 },
   /**
-   * Layout for Reels: the iPhone screen recording is cut to `aspect` (w/h) from the top, status
-   * bar in (402×874 → the top ~715 px; below is cut off). Reels then fills the phone's height with
-   * it, so the sides get cropped and its UI covers the edges. Safe area, as fractions of that
-   * frame: `side` on the left and right (cropped), `top` (title text), `bottom` (caption and menu,
-   * kept empty), and the button column (`buttons.width` on the right, from `buttons.fromY` down).
-   * From the top: face → gauge (left, `gaugeGapPx` above the bubble) → bubble, whose top sits at
-   * `bubbleTop`; three lines end at `bubbleMaxBottom`.
+   * Layout for Reels: the iPhone screen recording is cut to `aspect` (w/h) starting `topPx` below
+   * the top of the screen (the status bar is cut off; 402×874 → y 59–774). Reels then fills the
+   * phone's height with it, so the sides get cropped and its UI covers the edges. Safe area, as
+   * fractions of that frame: `side` on the left and right (cropped), `top` (title text), `bottom`
+   * (caption and account name, kept empty). From the top: face → gauge (left, `gaugeGapPx` above
+   * the bubble) → bubble, whose bottom sits at `bubbleBottom` and whose right edge stays left of
+   * `bubbleRight` (the like button column); the badges wrap to stay left of it too. The bubble
+   * always holds `font.lines` lines: if the whole script needs more at `font.maxPx`, its text is
+   * set smaller for the take, down to `font.minPx`.
    */
   reel: {
     aspect: 9 / 16,
+    topPx: 59,
     side: 0.1,
-    top: 0.15,
-    bottom: 0.28,
-    buttons: { fromY: 0.5, width: 0.15 },
-    bubbleTop: 0.565,
-    bubbleMaxBottom: 0.7,
+    top: 0.18,
+    bottom: 0.2,
+    bubbleBottom: 0.76,
+    bubbleRight: 0.745,
     gaugeGapPx: 8,
+    font: { maxPx: 17, minPx: 13, lines: 2 },
   },
 };
 

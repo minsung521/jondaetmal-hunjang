@@ -1,7 +1,7 @@
 // ?script=<id>: recording mode for the short-form demos (iPhone screen recording).
 //
 // Everything but the face, the gauge and the message box is hidden, laid out for a 9:16 Reels crop
-// taken from the top of the screen (SCRIPT.reel): face → gauge → box, clear of the caption, the
+// taken just below the status bar (SCRIPT.reel): face → gauge → box, clear of the caption, the
 // title text and the Reels buttons. A tap anywhere starts the script (the hint goes away):
 // it is typed into the box one syllable at a time (SCRIPT.charsPerSecond), pausing at each "|"
 // (SCRIPT.pauseMs) and holding SCRIPT.holdMs after the last character. The box is read-only and
@@ -38,23 +38,26 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Seconds after a pause's last character that count as "its" reaction. */
 const WINDOW_S = 2.5;
 
-/** The Reels frame (SCRIPT.reel) in CSS px: as wide as the screen, from its top (centred if short). */
-function reelFrame(): { left: number; w: number; h: number } {
-  const w = Math.min(window.innerWidth, window.innerHeight * SCRIPT.reel.aspect);
-  return { left: (window.innerWidth - w) / 2, w, h: w / SCRIPT.reel.aspect };
+/** The Reels frame (SCRIPT.reel) in CSS px: as wide as the screen, `topPx` below its top (centred if short). */
+function reelFrame(): { left: number; top: number; w: number; h: number } {
+  const { aspect, topPx } = SCRIPT.reel;
+  const w = Math.min(window.innerWidth, (window.innerHeight - topPx) * aspect);
+  return { left: (window.innerWidth - w) / 2, top: topPx, w, h: w / aspect };
 }
 
 /**
  * Lays out the recording (SCRIPT.reel, SCRIPT.frame) and refits it on resize: the camera puts the
  * eyes at (`eyesX`, `eyesAt`) of the frame with the face `width` eyeDist across it; the bubble
- * (inside the side margin, left of the button column) and the gauge get their place through CSS
- * variables.
+ * (inside the side margin, left of `bubbleRight`, bottom at `bubbleBottom`) and the gauge get their
+ * place through CSS variables. The bubble's font is the largest that fits `fullText` in
+ * `font.lines` lines; `restore` puts the bubble's current text back after that measurement.
  */
-function layoutReel(stage: Stage, parts: FaceParts): void {
+function layoutReel(stage: Stage, parts: FaceParts, bubble: HTMLElement, fullText: string, restore: () => void): void {
+  const bar = bubble.closest('.msg-bar') as HTMLElement | null;
   const fit = () => {
     const f = reelFrame();
     const H = window.innerHeight;
-    const { side, buttons, bubbleTop, gaugeGapPx } = SCRIPT.reel;
+    const { side, bubbleBottom, bubbleRight, gaugeGapPx, font } = SCRIPT.reel;
     const lids = parts.eyelids.debugLids();
     const a = lids[0].pivot.getWorldPosition(new THREE.Vector3());
     const b = lids[1].pivot.getWorldPosition(new THREE.Vector3());
@@ -65,17 +68,30 @@ function layoutReel(stage: Stage, parts: FaceParts): void {
     const d = (ed * H) / (2 * pxPerEd * tanV); // eyeDist spans pxPerEd px at this distance
     const pxPerUnit = pxPerEd / ed;
     const target = eyes.clone();
-    target.y -= (H / 2 - SCRIPT.frame.eyesAt * f.h) / pxPerUnit; // eyes at eyesAt of the frame
+    target.y -= (H / 2 - (f.top + SCRIPT.frame.eyesAt * f.h)) / pxPerUnit; // eyes at eyesAt of the frame
     target.x -= (f.left + SCRIPT.frame.eyesX * f.w - window.innerWidth / 2) / pxPerUnit;
     stage.controls.target.copy(target);
     stage.camera.position.set(target.x, target.y, target.z + d);
     stage.controls.update();
-    const top = f.h * bubbleTop;
     const left = f.left + f.w * side;
+    const right = f.left + f.w * bubbleRight;
     const css = document.body.style;
-    css.setProperty('--reel-bubble-top', `${top}px`);
     css.setProperty('--reel-left', `${left}px`);
-    css.setProperty('--reel-bubble-width', `${f.left + f.w * (1 - buttons.width) - left}px`);
+    css.setProperty('--reel-right', `${right}px`);
+    css.setProperty('--reel-bubble-width', `${right - left}px`);
+    css.setProperty('--reel-bubble-bottom', `${H - (f.top + f.h * bubbleBottom)}px`);
+    // Largest font (0.5 px steps) that keeps the whole script within font.lines lines.
+    bubble.textContent = `${fullText}\u00a0`;
+    let px = font.maxPx;
+    for (; px > font.minPx; px -= 0.5) {
+      bubble.style.fontSize = `${px}px`;
+      const lineH = parseFloat(getComputedStyle(bubble).lineHeight);
+      if (bubble.scrollHeight <= lineH * font.lines + 1) break;
+    }
+    bubble.style.fontSize = `${px}px`;
+    restore();
+    const top = bar ? bar.getBoundingClientRect().top : H * 0.6;
+    css.setProperty('--reel-bubble-top', `${top}px`);
     css.setProperty('--reel-gauge-bottom', `${H - (top - gaugeGapPx)}px`);
   };
   fit();
@@ -97,7 +113,6 @@ export function startScriptMode(opts: {
   const script = SCRIPTS[opts.id];
   const timings: PauseTiming[] = [];
   document.body.classList.add('script-mode');
-  layoutReel(opts.stage, opts.parts);
   box.readOnly = true;
   box.tabIndex = -1;
   box.blur();
@@ -113,6 +128,7 @@ export function startScriptMode(opts: {
     bubble.append(caret);
   };
   show();
+  layoutReel(opts.stage, opts.parts, bubble, script.replace(/\|/g, ''), show);
 
   const tap = document.createElement('div');
   tap.className = 'script-tap';
